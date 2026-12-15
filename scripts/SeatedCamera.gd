@@ -39,6 +39,9 @@ enum State { SEATED, ZOOMING_IN, FOCUSED, ZOOMING_OUT }
 @export_range(0.0, 89.0) var pitch_max_deg: float = 60.0
 ## Degrees turned when dragging a full screen height. Resolution independent.
 @export var look_sensitivity: float = 110.0
+## Flip horizontal / vertical drag direction.
+@export var invert_look_x: bool = true
+@export var invert_look_y: bool = true
 ## Exponential smoothing rate (1/s). Higher = snappier, lower = floatier.
 @export var look_smoothing: float = 14.0
 ## Starting orientation.
@@ -154,9 +157,12 @@ func _handle_seated_input(event: InputEvent) -> void:
 		_touch_travel += d.relative.length()
 		# Degrees per pixel, normalised by screen height so every phone feels the same.
 		var deg_per_px := look_sensitivity / _screen_height()
-		# Drag right -> look right (yaw decreases); drag down -> look down.
-		_target_yaw -= deg_to_rad(d.relative.x * deg_per_px)
-		_target_pitch -= deg_to_rad(d.relative.y * deg_per_px)
+		# Default (not inverted): drag right -> look right, drag down -> look down.
+		# Inverted: you "grab" the scene, so drag right -> look left, drag down -> look up.
+		var sx := -1.0 if invert_look_x else 1.0
+		var sy := -1.0 if invert_look_y else 1.0
+		_target_yaw -= deg_to_rad(d.relative.x * deg_per_px) * sx
+		_target_pitch -= deg_to_rad(d.relative.y * deg_per_px) * sy
 		_target_yaw = clampf(_target_yaw, deg_to_rad(yaw_min_deg), deg_to_rad(yaw_max_deg))
 		_target_pitch = clampf(_target_pitch, deg_to_rad(pitch_min_deg), deg_to_rad(pitch_max_deg))
 		get_viewport().set_input_as_handled()

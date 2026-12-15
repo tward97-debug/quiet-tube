@@ -1,5 +1,5 @@
 // Deep-space sky: procedural starfield + a small, hard-edged star whose
-// apparent diameter is ~0.35 deg (about 2/3 of the Sun seen from Earth).
+// apparent diameter is ~0.7 deg (a bit larger than the Sun seen from Earth).
 // The star is drawn at the direction of the first DirectionalLight3D
 // (LIGHT0), so moving the "Sun" node moves both the disc and the light beam.
 // The DirectionalLight3D keeps light_angular_distance = 0 for razor shadows;
@@ -10,7 +10,7 @@ uniform vec3 space_color : source_color = vec3(0.002, 0.003, 0.007);
 uniform float star_density_fine : hint_range(0.0, 1.0) = 0.10;
 uniform float star_density_bright : hint_range(0.0, 1.0) = 0.05;
 uniform float star_brightness = 2.2;
-uniform float sun_angular_diameter_deg = 0.35;
+uniform float sun_angular_diameter_deg = 0.7;
 uniform vec3 sun_color : source_color = vec3(1.0, 0.94, 0.84);
 uniform float sun_disc_intensity = 80.0;  // HDR: feeds the glow pass.
 uniform float corona_intensity = 3.0;

@@ -46,7 +46,7 @@ extends Node3D
 
 @export_group("Windows")
 ## x = yaw, y = centre height, z = cut-out radius.
-@export var windows: PackedVector3Array = [Vector3(90.0, 1.32, 0.30), Vector3(-140.0, 1.35, 0.30)]
+@export var windows: PackedVector3Array = [Vector3(90.0, 1.32, 0.36), Vector3(-140.0, 1.35, 0.36)]
 @export var hull: CSGCombiner3D
 
 @export_group("Placement")
