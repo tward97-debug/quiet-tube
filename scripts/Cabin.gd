@@ -1,0 +1,88 @@
+extends Node3D
+## Cabin root: wires the camera to the screen-space HUD, shows the
+## "while you were away" report, blinks the status LED, and handles Android
+## Back when seated (quit).
+
+@onready var camera: SeatedCamera = %SeatedCamera
+@onready var back_button: Button = %BackButton
+@onready var report_panel: PanelContainer = %OfflineReport
+@onready var report_label: Label = %OfflineReportLabel
+@onready var hint_label: Label = %HintLabel
+@onready var blink_led: MeshInstance3D = %BlinkLed
+
+var _report_tween: Tween
+
+
+func _ready() -> void:
+	back_button.visible = false
+	back_button.pressed.connect(camera.zoom_out)
+	camera.focus_changed.connect(_on_focus_changed)
+
+	report_panel.visible = false
+	report_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	GameState.offline_progress.connect(_show_report)
+	var cold_start := GameState.consume_offline_report()
+	if not cold_start.is_empty():
+		_show_report(cold_start)
+
+	# Fade the control hint after a few seconds.
+	var t := create_tween()
+	t.tween_interval(6.0)
+	t.tween_property(hint_label, "modulate:a", 0.0, 1.5)
+
+	_start_led_blink()
+
+
+func _notification(what: int) -> void:
+	# Seated + Android Back = leave the game (we disabled auto-quit so that
+	# Back can zoom out of a monitor first). GameState saves on close.
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and camera and camera.state == SeatedCamera.State.SEATED:
+		GameState.save_game()
+		get_tree().quit()
+
+
+func _on_focus_changed(monitor: CabinMonitor) -> void:
+	back_button.visible = monitor != null
+	if monitor:
+		hint_label.modulate.a = 0.0
+
+
+func _show_report(r: Dictionary) -> void:
+	var lines: PackedStringArray = []
+	lines.append("AWAY FOR %s" % GameState.format_duration(r.elapsed_s))
+	if r.credits >= 1.0:
+		lines.append("Drones sold goods: +%s cr" % GameState.format_int(roundi(r.credits)))
+	if r.trips > 0:
+		lines.append("Drone trips completed: %d" % r.trips)
+	var made: PackedStringArray = []
+	for item in r.made:
+		made.append("%s %s" % [GameState.format_int(r.made[item]), GameData.ITEMS[item].short])
+	if not made.is_empty():
+		lines.append("Fabricated: " + ", ".join(made))
+	if r.research > 0:
+		lines.append("AI core finished %d project%s" % [r.research, "" if r.research == 1 else "s"])
+	if r.drones_waiting > 0:
+		lines.append("%d drone%s waiting in the bay" % [r.drones_waiting, "" if r.drones_waiting == 1 else "s"])
+	report_label.text = "\n".join(lines)
+
+	report_panel.visible = true
+	report_panel.modulate.a = 1.0
+	if _report_tween and _report_tween.is_valid():
+		_report_tween.kill()
+	_report_tween = create_tween()
+	_report_tween.tween_interval(7.0)
+	_report_tween.tween_property(report_panel, "modulate:a", 0.0, 1.2)
+	_report_tween.tween_callback(func() -> void: report_panel.visible = false)
+
+
+## Slow heartbeat on one status LED — the only "motion" in a still cabin.
+func _start_led_blink() -> void:
+	var mat := blink_led.get_active_material(0)
+	if mat == null:
+		return
+	mat = mat.duplicate() as StandardMaterial3D
+	blink_led.material_override = mat
+	var t := create_tween().set_loops()
+	t.tween_property(mat, "emission_energy_multiplier", 3.0, 0.15)
+	t.tween_property(mat, "emission_energy_multiplier", 0.1, 0.6)
+	t.tween_interval(2.2)

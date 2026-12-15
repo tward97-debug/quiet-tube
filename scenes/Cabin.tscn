@@ -1,0 +1,497 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/Cabin.gd" id="1_cabin"]
+[ext_resource type="Shader" path="res://shaders/Starfield.gdshader" id="2_sky"]
+[ext_resource type="Script" path="res://scripts/CabinBuilder.gd" id="3_builder"]
+[ext_resource type="Script" path="res://scripts/Monitor.gd" id="4_monitor"]
+[ext_resource type="Script" path="res://scripts/SeatedCamera.gd" id="5_camera"]
+[ext_resource type="PackedScene" path="res://scenes/DroneMonitorUI.tscn" id="6_drone_ui"]
+[ext_resource type="PackedScene" path="res://scenes/FabricatorUI.tscn" id="7_fab_ui"]
+[ext_resource type="PackedScene" path="res://scenes/ResearchUI.tscn" id="9_research_ui"]
+[ext_resource type="Theme" path="res://ui/monitor_theme.tres" id="8_theme"]
+
+; ---------------------------------------------------------------- environment
+[sub_resource type="ShaderMaterial" id="sky_mat"]
+shader = ExtResource("2_sky")
+
+[sub_resource type="Sky" id="sky"]
+sky_material = SubResource("sky_mat")
+radiance_size = 0
+
+[sub_resource type="Environment" id="env"]
+background_mode = 2
+sky = SubResource("sky")
+ambient_light_source = 2
+ambient_light_color = Color(0.09, 0.1, 0.13, 1)
+ambient_light_energy = 1.0
+reflected_light_source = 1
+tonemap_mode = 2
+glow_enabled = true
+glow_intensity = 0.7
+glow_bloom = 0.03
+glow_blend_mode = 1
+glow_hdr_threshold = 1.3
+
+; ---------------------------------------------------------------- materials
+[sub_resource type="StandardMaterial3D" id="hull_mat"]
+albedo_color = Color(0.2, 0.205, 0.215, 1)
+metallic = 0.55
+roughness = 0.6
+
+[sub_resource type="StandardMaterial3D" id="rib_mat"]
+albedo_color = Color(0.13, 0.135, 0.145, 1)
+metallic = 0.7
+roughness = 0.45
+
+[sub_resource type="StandardMaterial3D" id="frame_mat"]
+albedo_color = Color(0.09, 0.09, 0.1, 1)
+metallic = 0.8
+roughness = 0.35
+
+[sub_resource type="StandardMaterial3D" id="glass_mat"]
+transparency = 1
+albedo_color = Color(0.6, 0.7, 0.8, 0.05)
+metallic_specular = 0.9
+roughness = 0.03
+
+[sub_resource type="StandardMaterial3D" id="deck_mat"]
+albedo_color = Color(0.07, 0.07, 0.075, 1)
+metallic = 0.6
+roughness = 0.7
+
+[sub_resource type="StandardMaterial3D" id="cable_black"]
+albedo_color = Color(0.03, 0.03, 0.03, 1)
+roughness = 0.8
+
+[sub_resource type="StandardMaterial3D" id="cable_red"]
+albedo_color = Color(0.25, 0.04, 0.03, 1)
+roughness = 0.7
+
+[sub_resource type="StandardMaterial3D" id="cable_yellow"]
+albedo_color = Color(0.3, 0.24, 0.05, 1)
+roughness = 0.7
+
+[sub_resource type="StandardMaterial3D" id="fabric_mat"]
+albedo_color = Color(0.075, 0.08, 0.09, 1)
+roughness = 0.95
+
+[sub_resource type="StandardMaterial3D" id="chair_metal"]
+albedo_color = Color(0.22, 0.22, 0.24, 1)
+metallic = 0.85
+roughness = 0.35
+
+[sub_resource type="StandardMaterial3D" id="console_mat"]
+albedo_color = Color(0.1, 0.105, 0.11, 1)
+metallic = 0.4
+roughness = 0.65
+
+[sub_resource type="StandardMaterial3D" id="bezel_mat"]
+albedo_color = Color(0.04, 0.04, 0.045, 1)
+metallic = 0.3
+roughness = 0.5
+
+[sub_resource type="StandardMaterial3D" id="led_green"]
+albedo_color = Color(0, 0, 0, 1)
+emission_enabled = true
+emission = Color(0.2, 1, 0.45, 1)
+emission_energy_multiplier = 2.0
+
+[sub_resource type="StandardMaterial3D" id="led_amber"]
+albedo_color = Color(0, 0, 0, 1)
+emission_enabled = true
+emission = Color(1, 0.6, 0.1, 1)
+emission_energy_multiplier = 1.6
+
+[sub_resource type="StandardMaterial3D" id="led_red"]
+albedo_color = Color(0, 0, 0, 1)
+emission_enabled = true
+emission = Color(1, 0.08, 0.05, 1)
+emission_energy_multiplier = 2.0
+
+[sub_resource type="StandardMaterial3D" id="door_mat"]
+albedo_color = Color(0.17, 0.175, 0.18, 1)
+metallic = 0.35
+roughness = 0.55
+
+[sub_resource type="StandardMaterial3D" id="backing_mat"]
+albedo_color = Color(0.02, 0.02, 0.022, 1)
+roughness = 0.9
+
+[sub_resource type="StandardMaterial3D" id="handle_mat"]
+albedo_color = Color(0.3, 0.3, 0.32, 1)
+metallic = 0.9
+roughness = 0.3
+
+[sub_resource type="StandardMaterial3D" id="led_strip_mat"]
+albedo_color = Color(0, 0, 0, 1)
+emission_enabled = true
+emission = Color(0.25, 0.75, 0.7, 1)
+emission_energy_multiplier = 1.0
+
+; ---------------------------------------------------------------- meshes
+[sub_resource type="CylinderMesh" id="chair_base"]
+material = SubResource("chair_metal")
+top_radius = 0.16
+bottom_radius = 0.2
+height = 0.02
+radial_segments = 24
+rings = 1
+
+[sub_resource type="CylinderMesh" id="chair_pedestal"]
+material = SubResource("chair_metal")
+top_radius = 0.03
+bottom_radius = 0.035
+height = 0.38
+radial_segments = 12
+rings = 1
+
+[sub_resource type="BoxMesh" id="chair_seat"]
+material = SubResource("fabric_mat")
+size = Vector3(0.4, 0.07, 0.38)
+
+[sub_resource type="BoxMesh" id="chair_back"]
+material = SubResource("fabric_mat")
+size = Vector3(0.42, 0.5, 0.06)
+
+[sub_resource type="BoxMesh" id="chair_head"]
+material = SubResource("fabric_mat")
+size = Vector3(0.26, 0.15, 0.07)
+
+[sub_resource type="BoxMesh" id="chair_arm"]
+material = SubResource("chair_metal")
+size = Vector3(0.05, 0.03, 0.24)
+
+[sub_resource type="BoxMesh" id="chair_arm_post"]
+material = SubResource("chair_metal")
+size = Vector3(0.025, 0.2, 0.025)
+
+[sub_resource type="BoxMesh" id="drone_bezel"]
+material = SubResource("bezel_mat")
+size = Vector3(0.43, 0.28, 0.025)
+
+[sub_resource type="QuadMesh" id="drone_screen"]
+size = Vector2(0.4, 0.25)
+
+[sub_resource type="BoxShape3D" id="drone_shape"]
+size = Vector3(0.4, 0.25, 0.01)
+
+[sub_resource type="BoxMesh" id="monitor_arm"]
+material = SubResource("chair_metal")
+size = Vector3(0.035, 0.22, 0.025)
+
+[sub_resource type="SphereMesh" id="led_mesh"]
+radius = 0.006
+height = 0.012
+radial_segments = 8
+rings = 4
+
+; ================================================================ scene tree
+[node name="Cabin" type="Node3D"]
+script = ExtResource("1_cabin")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("env")
+
+; Star ~0.35 deg wide. CabinBuilder aims it in through the port window and
+; across the chair. light_angular_distance stays 0 for
+; perfectly crisp shadows; the sky shader draws the visible disc.
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(-0.3104, 0.0823, -0.947, 0, 0.9962, 0.0866, 0.9506, 0.0269, -0.3092, 0, 2, 0)
+light_color = Color(1, 0.95, 0.86, 1)
+light_energy = 4.0
+shadow_enabled = true
+shadow_bias = 0.01
+shadow_normal_bias = 0.4
+shadow_blur = 0.0
+directional_shadow_mode = 0
+directional_shadow_max_distance = 4.0
+
+; ---------------------------------------------------------------- hull (CSG)
+; Upright tube: 1.5 m inner diameter, 2.0 m floor-to-ceiling, axis along Y.
+; Window cut-outs are added at runtime by CabinBuilder.
+[node name="Hull" type="CSGCombiner3D" parent="."]
+
+[node name="Outer" type="CSGCylinder3D" parent="Hull"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0)
+radius = 0.8
+height = 2.1
+sides = 40
+material = SubResource("hull_mat")
+
+[node name="Inner" type="CSGCylinder3D" parent="Hull"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0)
+operation = 2
+radius = 0.75
+height = 2.0
+sides = 40
+material = SubResource("hull_mat")
+
+; ---------------------------------------------------------------- cabinet + structure
+; Generates the wraparound floor cabinet, ribs, stringers, cables, windows,
+; and places the monitors / LEDs / sun from its parameters.
+[node name="CabinBuilder" type="Node3D" parent="." node_paths=PackedStringArray("hull", "eye", "monitors", "blink_led", "instrument_glow", "sun")]
+script = ExtResource("3_builder")
+hull = NodePath("../Hull")
+eye = NodePath("../Head")
+monitors = [NodePath("../DroneMonitor"), NodePath("../FabricatorMonitor"), NodePath("../ResearchMonitor")]
+blink_led = NodePath("../Console/BlinkLed")
+instrument_glow = NodePath("../Console/InstrumentGlow")
+sun = NodePath("../Sun")
+cabinet_material = SubResource("console_mat")
+door_material = SubResource("door_mat")
+backing_material = SubResource("backing_mat")
+handle_material = SubResource("handle_mat")
+rib_material = SubResource("rib_mat")
+frame_material = SubResource("frame_mat")
+glass_material = SubResource("glass_mat")
+floor_material = SubResource("deck_mat")
+led_strip_material = SubResource("led_strip_mat")
+led_materials = Array[Material]([SubResource("led_green"), SubResource("led_amber")])
+cable_materials = Array[Material]([SubResource("cable_black"), SubResource("cable_red"), SubResource("cable_yellow")])
+
+; ---------------------------------------------------------------- console lights
+[node name="Console" type="Node3D" parent="."]
+
+[node name="BlinkLed" type="MeshInstance3D" parent="Console"]
+unique_name_in_owner = true
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.38, -0.3, -0.575)
+mesh = SubResource("led_mesh")
+surface_material_override/0 = SubResource("led_red")
+
+[node name="CeilingLed" type="MeshInstance3D" parent="Console"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.985, 0.35)
+mesh = SubResource("led_mesh")
+surface_material_override/0 = SubResource("led_amber")
+
+; Dim spill from the two screens: the only "fill" light in the cabin.
+[node name="InstrumentGlow" type="OmniLight3D" parent="Console"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1, 0.02, -0.42)
+light_color = Color(0.55, 0.9, 0.8, 1)
+light_energy = 0.22
+omni_range = 1.2
+omni_attenuation = 2.0
+
+; Faint amber spill from the aft status LED so the rear of the tube is not a void.
+[node name="AftStatusGlow" type="OmniLight3D" parent="Console"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.88, 0.35)
+light_color = Color(1, 0.65, 0.3, 1)
+light_energy = 0.1
+omni_range = 0.9
+omni_attenuation = 2.0
+
+; Dim cool night-light under the ceiling hatch so the whole tube reads faintly.
+[node name="NightLight" type="OmniLight3D" parent="Console"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.85, 0)
+light_color = Color(0.6, 0.72, 0.9, 1)
+light_energy = 0.5
+omni_range = 2.6
+omni_attenuation = 1.2
+
+; ---------------------------------------------------------------- monitors
+; Forward, main sightline: the drone bay. Screen faces +Z (toward the seat).
+[node name="DroneMonitor" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.9864, 0.1644, 0, -0.1644, 0.9864, 0, 0.02, -0.6)
+collision_layer = 2
+collision_mask = 0
+script = ExtResource("4_monitor")
+monitor_id = &"drone"
+screen_size = Vector2(0.4, 0.25)
+
+[node name="Bezel" type="MeshInstance3D" parent="DroneMonitor"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.0135)
+mesh = SubResource("drone_bezel")
+
+[node name="Arm" type="MeshInstance3D" parent="DroneMonitor"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.2, -0.04)
+mesh = SubResource("monitor_arm")
+
+[node name="Screen" type="MeshInstance3D" parent="DroneMonitor"]
+mesh = SubResource("drone_screen")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="DroneMonitor"]
+shape = SubResource("drone_shape")
+
+[node name="SubViewport" type="SubViewport" parent="DroneMonitor"]
+disable_3d = true
+size = Vector2i(800, 500)
+render_target_update_mode = 4
+
+[node name="DroneMonitorUI" parent="DroneMonitor/SubViewport" instance=ExtResource("6_drone_ui")]
+
+; Camera pose when zoomed in: 0.22 m in front of the glass, looking at it.
+[node name="FocusPoint" type="Marker3D" parent="DroneMonitor"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.22)
+
+; To port (left): the fabricator. CabinBuilder places all monitors.
+[node name="FabricatorMonitor" type="StaticBody3D" parent="."]
+collision_layer = 2
+collision_mask = 0
+script = ExtResource("4_monitor")
+monitor_id = &"fabricator"
+screen_size = Vector2(0.4, 0.25)
+
+[node name="Bezel" type="MeshInstance3D" parent="FabricatorMonitor"]
+mesh = SubResource("drone_bezel")
+
+[node name="Arm" type="MeshInstance3D" parent="FabricatorMonitor"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.2, -0.04)
+mesh = SubResource("monitor_arm")
+
+[node name="Screen" type="MeshInstance3D" parent="FabricatorMonitor"]
+mesh = SubResource("drone_screen")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="FabricatorMonitor"]
+shape = SubResource("drone_shape")
+
+[node name="SubViewport" type="SubViewport" parent="FabricatorMonitor"]
+disable_3d = true
+size = Vector2i(800, 500)
+render_target_update_mode = 4
+
+[node name="FabricatorUI" parent="FabricatorMonitor/SubViewport" instance=ExtResource("7_fab_ui")]
+
+[node name="FocusPoint" type="Marker3D" parent="FabricatorMonitor"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.22)
+
+; To starboard (right): the AI core.
+[node name="ResearchMonitor" type="StaticBody3D" parent="."]
+collision_layer = 2
+collision_mask = 0
+script = ExtResource("4_monitor")
+monitor_id = &"research"
+screen_size = Vector2(0.4, 0.25)
+
+[node name="Bezel" type="MeshInstance3D" parent="ResearchMonitor"]
+mesh = SubResource("drone_bezel")
+
+[node name="Arm" type="MeshInstance3D" parent="ResearchMonitor"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.2, -0.04)
+mesh = SubResource("monitor_arm")
+
+[node name="Screen" type="MeshInstance3D" parent="ResearchMonitor"]
+mesh = SubResource("drone_screen")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="ResearchMonitor"]
+shape = SubResource("drone_shape")
+
+[node name="SubViewport" type="SubViewport" parent="ResearchMonitor"]
+disable_3d = true
+size = Vector2i(800, 500)
+render_target_update_mode = 4
+
+[node name="ResearchUI" parent="ResearchMonitor/SubViewport" instance=ExtResource("9_research_ui")]
+
+[node name="FocusPoint" type="Marker3D" parent="ResearchMonitor"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.22)
+
+; ---------------------------------------------------------------- chair
+; Origin on the floor. Swivel turns with the camera's yaw.
+[node name="Chair" type="Node3D" parent="."]
+
+[node name="Swivel" type="Node3D" parent="Chair"]
+
+[node name="Base" type="MeshInstance3D" parent="Chair/Swivel"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.01, 0)
+mesh = SubResource("chair_base")
+
+[node name="Pedestal" type="MeshInstance3D" parent="Chair/Swivel"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.2, 0)
+mesh = SubResource("chair_pedestal")
+
+[node name="Seat" type="MeshInstance3D" parent="Chair/Swivel"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.45, 0.02)
+mesh = SubResource("chair_seat")
+
+[node name="Backrest" type="MeshInstance3D" parent="Chair/Swivel"]
+transform = Transform3D(1, 0, 0, 0, 0.9781, -0.2079, 0, 0.2079, 0.9781, 0, 0.76, 0.2)
+mesh = SubResource("chair_back")
+
+[node name="Headrest" type="MeshInstance3D" parent="Chair/Swivel"]
+transform = Transform3D(1, 0, 0, 0, 0.9781, -0.2079, 0, 0.2079, 0.9781, 0, 1.12, 0.28)
+mesh = SubResource("chair_head")
+
+[node name="ArmL" type="MeshInstance3D" parent="Chair/Swivel"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.23, 0.62, 0.03)
+mesh = SubResource("chair_arm")
+
+[node name="ArmPostL" type="MeshInstance3D" parent="Chair/Swivel"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.23, 0.53, 0.1)
+mesh = SubResource("chair_arm_post")
+
+[node name="ArmR" type="MeshInstance3D" parent="Chair/Swivel"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.23, 0.62, 0.03)
+mesh = SubResource("chair_arm")
+
+[node name="ArmPostR" type="MeshInstance3D" parent="Chair/Swivel"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.23, 0.53, 0.1)
+mesh = SubResource("chair_arm_post")
+
+; ---------------------------------------------------------------- player
+; Seated eye point, 1.2 m above the floor. The camera only ever rotates in place (or tweens to a
+; monitor's FocusPoint and back).
+[node name="Head" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.2, 0)
+
+[node name="SeatedCamera" type="Camera3D" parent="Head" node_paths=PackedStringArray("chair_swivel")]
+unique_name_in_owner = true
+current = true
+fov = 65.0
+near = 0.02
+far = 100.0
+script = ExtResource("5_camera")
+yaw_min_deg = -180.0
+yaw_max_deg = 180.0
+pitch_min_deg = -70.0
+pitch_max_deg = 75.0
+initial_pitch_deg = -30.0
+chair_swivel = NodePath("../../Chair/Swivel")
+
+; ---------------------------------------------------------------- HUD
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="BackButton" type="Button" parent="HUD"]
+unique_name_in_owner = true
+offset_left = 24.0
+offset_top = 24.0
+offset_right = 254.0
+offset_bottom = 110.0
+theme = ExtResource("8_theme")
+theme_override_font_sizes/font_size = 34
+text = "< SEAT"
+
+[node name="OfflineReport" type="PanelContainer" parent="HUD"]
+unique_name_in_owner = true
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -300.0
+offset_top = 24.0
+offset_right = 300.0
+offset_bottom = 64.0
+grow_horizontal = 2
+mouse_filter = 2
+theme = ExtResource("8_theme")
+
+[node name="OfflineReportLabel" type="Label" parent="HUD/OfflineReport"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+horizontal_alignment = 1
+
+[node name="HintLabel" type="Label" parent="HUD"]
+unique_name_in_owner = true
+modulate = Color(1, 1, 1, 0.55)
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -400.0
+offset_top = -60.0
+offset_right = 400.0
+offset_bottom = -24.0
+grow_horizontal = 2
+grow_vertical = 0
+theme = ExtResource("8_theme")
+text = "Drag to look around   |   Tap a monitor to use it"
+horizontal_alignment = 1

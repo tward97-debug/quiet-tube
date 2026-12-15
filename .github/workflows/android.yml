@@ -1,0 +1,65 @@
+# Builds a signed Android APK on every push to main and publishes it as a
+# GitHub Release, so Obtainium on the phone can pick up each new build.
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.3
+    env:
+      BUILD: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Point Godot at the export templates, Android SDK and Java
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.local/share/godot/export_templates" "$HOME/.config/godot"
+          if [ "$HOME" != /root ]; then
+            cp -r /root/.local/share/godot/export_templates/4.3.stable "$HOME/.local/share/godot/export_templates/"
+          fi
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/lib/android-sdk}}"
+          JDK="$(dirname "$(dirname "$(readlink -f "$(which java)")")")"
+          echo "Android SDK: $SDK   Java: $JDK"
+          ls "$SDK/build-tools"
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$SDK" "$JDK" \
+            > "$HOME/.config/godot/editor_settings-4.3.tres"
+
+      - name: Stamp the build number into the version
+        shell: bash
+        run: |
+          sed -i "s|^version/code=.*|version/code=$BUILD|" export_presets.cfg
+          sed -i "s|^version/name=.*|version/name=\"0.1.$BUILD\"|" export_presets.cfg
+
+      - name: Import project
+        run: godot --headless --import || true
+
+      - name: Export APK
+        shell: bash
+        env:
+          # Fixed playtest key so each build installs over the last one.
+          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: ${{ github.workspace }}/android/playtest.keystore
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: playtest
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: quiettube-playtest
+        run: |
+          mkdir -p build
+          godot --headless --export-release "Android" build/QuietTube.apk
+          test -s build/QuietTube.apk
+          ls -la build
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Playtest build ${{ github.run_number }}
+          body: ${{ github.event.head_commit.message }}
+          files: build/QuietTube.apk
