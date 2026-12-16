@@ -9,6 +9,7 @@ extends Node3D
 @onready var report_label: Label = %OfflineReportLabel
 @onready var hint_label: Label = %HintLabel
 @onready var blink_led: MeshInstance3D = %BlinkLed
+@onready var duck: Node3D = %RubberDuck
 
 var _report_tween: Tween
 
@@ -32,6 +33,9 @@ func _ready() -> void:
 
 	_start_led_blink()
 
+	duck.visible = GameState.has_duck
+	GameState.duck_found.connect(_on_duck_found)
+
 
 func _notification(what: int) -> void:
 	# Seated + Android Back = leave the game (we disabled auto-quit so that
@@ -45,6 +49,16 @@ func _on_focus_changed(monitor: CabinMonitor) -> void:
 	back_button.visible = monitor != null
 	if monitor:
 		hint_label.modulate.a = 0.0
+
+
+func _on_duck_found() -> void:
+	var final_scale := duck.scale
+	duck.visible = true
+	duck.scale = final_scale * 0.01
+	var t := create_tween()
+	t.tween_property(duck, "scale", final_scale, 0.6).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	# If this happened during an offline catch-up, the report that follows replaces this text.
+	_show_text("Drone 3 came home with... a small rubber duck.\nIt's on the shelf now.")
 
 
 func _show_report(r: Dictionary) -> void:
@@ -61,10 +75,15 @@ func _show_report(r: Dictionary) -> void:
 		lines.append("Fabricated: " + ", ".join(made))
 	if r.research > 0:
 		lines.append("AI core finished %d project%s" % [r.research, "" if r.research == 1 else "s"])
+	if r.get("duck", false):
+		lines.append("Drone 3 brought back... a rubber duck? It's on the shelf.")
 	if r.drones_waiting > 0:
 		lines.append("%d drone%s waiting in the bay" % [r.drones_waiting, "" if r.drones_waiting == 1 else "s"])
-	report_label.text = "\n".join(lines)
+	_show_text("\n".join(lines))
 
+
+func _show_text(text: String) -> void:
+	report_label.text = text
 	report_panel.visible = true
 	report_panel.modulate.a = 1.0
 	if _report_tween and _report_tween.is_valid():

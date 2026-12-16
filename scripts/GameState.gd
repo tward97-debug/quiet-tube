@@ -14,6 +14,7 @@ extends Node
 signal state_changed          ## Anything changed: UIs refresh.
 signal research_completed(id: String)
 signal offline_progress(report: Dictionary)
+signal duck_found            ## Drone #3 came home with a rubber duck.
 
 const SAVE_PATH := "user://save_data.json"
 const SAVE_TMP_PATH := "user://save_data.json.tmp"
@@ -43,6 +44,7 @@ var stats_sold: Dictionary = {}         ## item id -> int
 var stats_made: Dictionary = {}         ## item id -> int
 var stats_credits_earned: float = 0.0
 var stats_trips: int = 0
+var has_duck: bool = false
 
 var _last_sim_unix: float = 0.0
 var _autosave_timer: float = 0.0
@@ -131,7 +133,7 @@ func _step_drones(t_end: float) -> bool:
 					changed = true
 				if not _drone_auto(d):
 					break
-				_unload(d)
+				_unload(d, i)
 				if not _launch(d, ret):
 					break
 			else:
@@ -284,11 +286,19 @@ func _new_drone() -> Dictionary:
 
 
 func flight_time_s() -> float:
-	return GameData.ION_ENGINE_FLIGHT_S if research_done.has("ion_engines") else GameData.DRONE_FLIGHT_S
+	var t := GameData.DRONE_FLIGHT_S
+	if research_done.has("short_hops"):
+		t *= GameData.SHORT_HOP_FLIGHT_MULT
+	if research_done.has("ion_engines"):
+		t *= GameData.ION_ENGINE_FLIGHT_MULT
+	return t
 
 
 func cargo_capacity() -> float:
-	return GameData.BASE_CARGO_UNITS + GameData.CARGO_UNITS_PER_LEVEL * (cargo_level - 1)
+	var c := GameData.BASE_CARGO_UNITS + GameData.CARGO_UNITS_PER_LEVEL * (cargo_level - 1)
+	if research_done.has("short_hops"):
+		c *= GameData.SHORT_HOP_CARGO_MULT
+	return c
 
 
 func cargo_upgrade_cost() -> int:
@@ -330,13 +340,29 @@ func job_label(job: String) -> String:
 	return "SELL " + String(GameData.ITEMS[parts[1]].short).to_upper()
 
 
-## Changing the job of a drone that is out takes effect on its next launch.
+## A drone's job is locked from launch until it is collected.
+func can_change_job(i: int) -> bool:
+	return not drones[i].active
+
+
 func cycle_drone_job(i: int) -> void:
 	var d: Dictionary = drones[i]
+	if d.active:
+		return
 	var jobs := available_jobs()
 	var k := jobs.find(d.job)
 	d.job = jobs[(k + 1) % jobs.size()]
 	state_changed.emit()
+
+
+## Player taps BOOST on a drone in flight: it arrives BOOST_S sooner.
+func boost_drone(i: int) -> bool:
+	var d: Dictionary = drones[i]
+	if not d.active or drone_remaining_s(i) <= 0.0:
+		return false
+	d.start -= minf(GameData.BOOST_S, drone_remaining_s(i))
+	state_changed.emit()
+	return true
 
 
 func set_drone_auto(i: int, on: bool) -> void:
@@ -442,13 +468,13 @@ func _launch(d: Dictionary, at: float) -> bool:
 func collect_drone(i: int) -> Dictionary:
 	if not is_drone_back(i):
 		return {}
-	var result := _unload(drones[i])
+	var result := _unload(drones[i], i)
 	save_game()
 	state_changed.emit()
 	return result
 
 
-func _unload(d: Dictionary) -> Dictionary:
+func _unload(d: Dictionary, index: int) -> Dictionary:
 	var result := {}
 	if String(d.job).begins_with("gather"):
 		for item in d.load:
@@ -463,6 +489,10 @@ func _unload(d: Dictionary) -> Dictionary:
 		stats_credits_earned += earned
 		result = {"sold": d.load.duplicate(), "credits": earned}
 	stats_trips += 1
+	if index == GameData.DUCK_DRONE_INDEX and not has_duck:
+		has_duck = true
+		result["duck"] = true
+		duck_found.emit()
 	d.load = {}
 	d.active = false
 	d.returned = false
@@ -589,7 +619,7 @@ func research_remaining_s() -> float:
 # ==========================================================================
 func _snapshot() -> Dictionary:
 	return {"credits": credits, "made": stats_made.duplicate(), "trips": stats_trips,
-		"research": research_done.size(), "returned": _docked_returned()}
+		"research": research_done.size(), "returned": _docked_returned(), "duck": has_duck}
 
 
 func _docked_returned() -> int:
@@ -613,6 +643,7 @@ func _build_report(before: Dictionary, elapsed: float) -> Dictionary:
 		"trips": stats_trips - before.trips,
 		"research": research_done.size() - before.research,
 		"drones_waiting": _docked_returned(),
+		"duck": has_duck and not before.duck,
 	}
 
 
@@ -635,6 +666,7 @@ func save_game() -> void:
 		"auto_levels": auto_levels, "auto_enabled": auto_enabled, "auto_progress": auto_progress,
 		"demand": demand, "stats_sold": stats_sold, "stats_made": stats_made,
 		"stats_credits_earned": stats_credits_earned, "stats_trips": stats_trips,
+		"has_duck": has_duck,
 	}
 	var f := FileAccess.open(SAVE_TMP_PATH, FileAccess.WRITE)
 	if f == null:
@@ -688,6 +720,7 @@ func load_game() -> void:
 	stats_made = _int_dict(d.get("stats_made", {}))
 	stats_credits_earned = float(d.get("stats_credits_earned", 0.0))
 	stats_trips = int(d.get("stats_trips", 0))
+	has_duck = bool(d.get("has_duck", false))
 	var saved := float(d.get("last_unix", 0.0))
 	if saved > 0.0 and saved <= _now():
 		_last_sim_unix = saved
@@ -711,6 +744,7 @@ func _new_game() -> void:
 	stats_made = {}
 	stats_credits_earned = 0.0
 	stats_trips = 0
+	has_duck = false
 	_last_sim_unix = _now()
 
 

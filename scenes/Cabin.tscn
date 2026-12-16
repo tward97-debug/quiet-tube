@@ -9,6 +9,7 @@
 [ext_resource type="PackedScene" path="res://scenes/FabricatorUI.tscn" id="7_fab_ui"]
 [ext_resource type="PackedScene" path="res://scenes/ResearchUI.tscn" id="9_research_ui"]
 [ext_resource type="Theme" path="res://ui/monitor_theme.tres" id="8_theme"]
+[ext_resource type="PackedScene" path="res://scenes/RubberDuck.tscn" id="10_duck"]
 
 ; ---------------------------------------------------------------- environment
 [sub_resource type="ShaderMaterial" id="sky_mat"]
@@ -229,7 +230,7 @@ material = SubResource("hull_mat")
 ; ---------------------------------------------------------------- cabinet + structure
 ; Generates the wraparound floor cabinet, ribs, stringers, cables, windows,
 ; and places the monitors / LEDs / sun from its parameters.
-[node name="CabinBuilder" type="Node3D" parent="." node_paths=PackedStringArray("hull", "eye", "monitors", "blink_led", "instrument_glow", "sun")]
+[node name="CabinBuilder" type="Node3D" parent="." node_paths=PackedStringArray("hull", "eye", "monitors", "blink_led", "instrument_glow", "sun", "shelf_ornament")]
 script = ExtResource("3_builder")
 hull = NodePath("../Hull")
 eye = NodePath("../Head")
@@ -237,6 +238,7 @@ monitors = [NodePath("../DroneMonitor"), NodePath("../FabricatorMonitor"), NodeP
 blink_led = NodePath("../Console/BlinkLed")
 instrument_glow = NodePath("../Console/InstrumentGlow")
 sun = NodePath("../Sun")
+shelf_ornament = NodePath("../RubberDuck")
 cabinet_material = SubResource("console_mat")
 door_material = SubResource("door_mat")
 backing_material = SubResource("backing_mat")
@@ -383,6 +385,10 @@ render_target_update_mode = 4
 
 [node name="FocusPoint" type="Marker3D" parent="ResearchMonitor"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.22)
+
+; Found by drone #3 on its first trip home. Shown once GameState.has_duck.
+[node name="RubberDuck" parent="." instance=ExtResource("10_duck")]
+unique_name_in_owner = true
 
 ; ---------------------------------------------------------------- chair
 ; Origin on the floor. Swivel turns with the camera's yaw.

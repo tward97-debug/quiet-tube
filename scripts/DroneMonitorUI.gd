@@ -8,7 +8,7 @@ extends MonitorUI
 
 const ROWS_PER_PAGE := 4
 
-var _msg: String = "Tap a job to change it. Mined ore goes to the Fabricator."
+var _msg: String = "Tap a job to change it (locked while out). Tap BOOST to hurry a drone home."
 var _msg_label: Label
 
 
@@ -47,7 +47,7 @@ func _drone_row(parent: Control, i: int) -> void:
 	status.clip_text = true
 	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	var progress := bar(st, 0, 10)
-	var action := btn(h, "", func() -> void: _act(i), 130)
+	var action := btn(h, "", func() -> void: _act(i), 140)
 	var auto: Button = null
 	if GameState.has_scheduler():
 		auto = btn(h, "AUTO", func() -> void: GameState.set_drone_auto(i, not GameState.drones[i].auto), 84)
@@ -57,6 +57,7 @@ func _drone_row(parent: Control, i: int) -> void:
 			return
 		var d: Dictionary = GameState.drones[i]
 		job.text = GameState.job_label(d.job)
+		job.disabled = not GameState.can_change_job(i)  # locked while out
 		if auto:
 			auto.set_pressed_no_signal(d.auto)
 		progress.visible = d.active
@@ -69,8 +70,8 @@ func _drone_row(parent: Control, i: int) -> void:
 			status.text = "OUT  %s" % GameState.format_duration(GameState.drone_remaining_s(i))
 			status.add_theme_color_override("font_color", GREEN)
 			progress.value = GameState.drone_progress(i)
-			action.text = "--"
-			action.disabled = true
+			action.text = "BOOST -%ds" % int(GameData.BOOST_S)
+			action.disabled = false
 		else:
 			status.add_theme_color_override("font_color", DIM)
 			action.text = "LAUNCH"
@@ -89,12 +90,17 @@ func _drone_row(parent: Control, i: int) -> void:
 
 
 func _act(i: int) -> void:
+	if GameState.drones[i].active and not GameState.is_drone_back(i):
+		GameState.boost_drone(i)
+		return
 	if GameState.is_drone_back(i):
 		var r := GameState.collect_drone(i)
 		if r.has("credits"):
 			_msg = "D%d sold %s for %s cr." % [i + 1, _load_text(r.sold), GameState.format_int(roundi(r.credits))]
 		elif r.has("gathered"):
 			_msg = "D%d unloaded %s." % [i + 1, _load_text(r.gathered)]
+		if r.get("duck", false):
+			_msg += "  ...and a small rubber duck? It's on the shelf now."
 	elif GameState.launch_drone(i):
 		_msg = "D%d launched: %s. Back in %s." % [i + 1, GameState.job_label(GameState.drones[i].job),
 			GameState.format_duration(GameState.flight_time_s())]

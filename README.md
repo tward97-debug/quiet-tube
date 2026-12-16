@@ -29,8 +29,9 @@ CabinBuilder.gd (@tool) ── generates cabinet, ribs, stringers, cables, windo
 
 ## The loop
 
-1. **Mine.** A drone trip takes 10 min (7.5 after Ion Engines). It brings back
-   cargo_units / item size of one ore type. You start with iron only.
+1. **Mine.** A drone trip takes 10 min (6 after Short-Hop Routing, which also adds 20%
+   cargo; Ion Engines cut another 25%). A drone's job is locked until it is collected.
+   Tap BOOST on a drone in flight to bring it home 5 s sooner. You start with iron only.
 2. **Craft.** Every step is a separate instant button: MELT (5 ore → molten) → CAST
    (→ steel block) → MACHINE (→ 3 bolts). Nickel and silicon chains unlock through research.
 3. **Sell.** Give a drone a SELL job (SELL GOODS = finished goods, best value per cargo unit
@@ -54,8 +55,10 @@ the real GameState with a "checks in every 20 min while awake" player:
 godot --headless --path . -s tests/balance_sim.gd
 ```
 
-Current pacing: drone #2 about 6 h in, batteries on day 1, chips on day 2, circuit boards
-around day 6, control units around day 8, Drone Fabrication around day 11.
+Current pacing (no BOOST taps): drone #2 about 6 h in, batteries on day 1, chips on day 2,
+circuit boards around day 6, Drone Fabrication around day 9.
+
+Easter egg: drone #3's first trip home brings back a rubber duck for the wall shelf.
 
 ## Saves
 

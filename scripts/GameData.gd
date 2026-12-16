@@ -8,7 +8,11 @@ extends RefCounted
 # Drones
 # --------------------------------------------------------------------------
 const DRONE_FLIGHT_S := 600.0             ## Every trip (gather or sell) is 10 real minutes.
-const ION_ENGINE_FLIGHT_S := 450.0        ## After "Ion Engines" research.
+const SHORT_HOP_FLIGHT_MULT := 0.6        ## "Short-Hop Routing": trips 10 -> 6 min ...
+const SHORT_HOP_CARGO_MULT := 1.2         ## ... and 20% more cargo per trip.
+const ION_ENGINE_FLIGHT_MULT := 0.75      ## "Ion Engines": trips another 25% shorter.
+const BOOST_S := 5.0                      ## Each BOOST tap brings a drone home this much sooner.
+const DUCK_DRONE_INDEX := 2               ## The third drone's first trip home brings the duck.
 const BASE_CARGO_UNITS := 20.0            ## Cargo units per trip at Cargo L1.
 const CARGO_UNITS_PER_LEVEL := 5.0
 const CARGO_COST_BASE := 60.0             ## Cost of Cargo L(n) -> L(n+1): base * growth^(n-1)
@@ -109,6 +113,8 @@ const TOKEN_PRICE_GROWTH := 1.005          ## Each token bought makes the next 0
 const RESEARCH := {
 	"nickel_survey":   {"name": "Nickel Prospecting", "desc": "Drones can mine nickel. Refine it into ingots.",
 		"tokens": 4, "minutes": 10, "req": []},
+	"short_hops":      {"name": "Short-Hop Routing", "desc": "Trips take 6 min instead of 10 and carry 20% more.",
+		"tokens": 6, "minutes": 20, "req": ["nickel_survey"]},
 	"furnace_auto":    {"name": "Furnace Automation", "desc": "Buy automatic furnaces (melt / refine / grow).",
 		"tokens": 3, "minutes": 5, "req": []},
 	"caster_auto":     {"name": "Casting Automation", "desc": "Buy automatic steel casters.",
@@ -127,7 +133,7 @@ const RESEARCH := {
 		"tokens": 40, "minutes": 180, "req": ["battery_chem", "mill_auto"]},
 	"litho_auto":      {"name": "Etching Automation", "desc": "Buy automatic chip etchers.",
 		"tokens": 50, "minutes": 240, "req": ["lithography", "mill_auto"]},
-	"ion_engines":     {"name": "Ion Engines", "desc": "All drone trips take 7.5 min instead of 10.",
+	"ion_engines":     {"name": "Ion Engines", "desc": "All drone trips are 25% shorter.",
 		"tokens": 60, "minutes": 240, "req": ["battery_chem", "flight_scheduler"]},
 	"circuit_design":  {"name": "Circuit Design", "desc": "Build circuit boards: chips + nickel + bolts.",
 		"tokens": 90, "minutes": 360, "req": ["lithography"]},

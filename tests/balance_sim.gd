@@ -9,7 +9,7 @@ extends SceneTree
 const DAYS := 14
 const CHECKIN_MIN := 20.0
 const AWAKE_H := 14.0
-const RESEARCH_ORDER := ["nickel_survey", "furnace_auto", "battery_chem", "caster_auto", "flight_scheduler",
+const RESEARCH_ORDER := ["nickel_survey", "short_hops", "furnace_auto", "battery_chem", "caster_auto", "flight_scheduler",
 	"mill_auto", "silica_survey", "lithography", "assembler_auto", "ion_engines", "photovoltaics",
 	"litho_auto", "servo_design", "circuit_design", "control_systems", "drone_fab"]
 
@@ -126,11 +126,14 @@ func _checkin() -> void:
 			job = "sell:mix" if sellable_units >= g.cargo_capacity() * 0.5 else _pick_ore(ores)
 		else:
 			job = ores[(i + int(t / 3600.0)) % ores.size()]
+		if d.active:
+			# Jobs are locked in flight: switch auto off so it docks, re-task next time.
+			if d.job != job and (i == 0 or int(t / 3600.0) % 3 == 0):
+				g.set_drone_auto(i, false)
+			continue
 		d.job = job
 		if g.has_scheduler() and g.drones.size() > 1:
 			g.set_drone_auto(i, true)
-		if d.active:
-			continue
 		if g.launch_drone(i):
 			clicks += 1
 		elif job.begins_with("sell"):

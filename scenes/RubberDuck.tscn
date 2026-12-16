@@ -1,0 +1,79 @@
+[gd_scene load_steps=9 format=3]
+
+; A small rubber duck (about 7 cm long). Faces +Z. Origin at the bottom centre.
+
+[sub_resource type="StandardMaterial3D" id="duck_yellow"]
+albedo_color = Color(1, 0.82, 0.12, 1)
+roughness = 0.32
+clearcoat_enabled = true
+clearcoat_roughness = 0.2
+
+[sub_resource type="StandardMaterial3D" id="duck_orange"]
+albedo_color = Color(1, 0.45, 0.08, 1)
+roughness = 0.4
+
+[sub_resource type="StandardMaterial3D" id="duck_eye"]
+albedo_color = Color(0.03, 0.03, 0.04, 1)
+roughness = 0.15
+
+[sub_resource type="SphereMesh" id="body"]
+radius = 0.025
+height = 0.05
+radial_segments = 24
+rings = 12
+
+[sub_resource type="SphereMesh" id="head"]
+radius = 0.017
+height = 0.034
+radial_segments = 20
+rings = 10
+
+[sub_resource type="SphereMesh" id="beak"]
+radius = 0.009
+height = 0.018
+radial_segments = 12
+rings = 6
+
+[sub_resource type="SphereMesh" id="eye"]
+radius = 0.0028
+height = 0.0056
+radial_segments = 8
+rings = 4
+
+[sub_resource type="SphereMesh" id="tail"]
+radius = 0.01
+height = 0.02
+radial_segments = 12
+rings = 6
+
+[node name="RubberDuck" type="Node3D"]
+
+[node name="Body" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.8, 0, 0, 0, 1.3, 0, 0.02, 0)
+mesh = SubResource("body")
+surface_material_override/0 = SubResource("duck_yellow")
+
+[node name="Tail" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.9, 0, 0, 0, 1.2, 0, 0.034, -0.028)
+mesh = SubResource("tail")
+surface_material_override/0 = SubResource("duck_yellow")
+
+[node name="Head" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.048, 0.017)
+mesh = SubResource("head")
+surface_material_override/0 = SubResource("duck_yellow")
+
+[node name="Beak" type="MeshInstance3D" parent="."]
+transform = Transform3D(1.15, 0, 0, 0, 0.45, 0, 0, 0, 1.3, 0, 0.044, 0.035)
+mesh = SubResource("beak")
+surface_material_override/0 = SubResource("duck_orange")
+
+[node name="EyeL" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0085, 0.053, 0.03)
+mesh = SubResource("eye")
+surface_material_override/0 = SubResource("duck_eye")
+
+[node name="EyeR" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.0085, 0.053, 0.03)
+mesh = SubResource("eye")
+surface_material_override/0 = SubResource("duck_eye")

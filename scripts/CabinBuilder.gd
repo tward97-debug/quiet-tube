@@ -44,6 +44,13 @@ extends Node3D
 	Vector3(135.0, 0.016, 0), Vector3(139.0, 0.010, 1), Vector3(160.0, 0.010, 0),
 ]
 
+@export_group("Shelf")
+## Small rounded wall shelf above the monitors (holds the rubber duck).
+@export var shelf_yaw: float = -12.0
+@export var shelf_height: float = 1.06
+@export var shelf_width: float = 0.17
+@export var shelf_depth: float = 0.09
+
 @export_group("Windows")
 ## x = yaw, y = centre height, z = cut-out radius.
 @export var windows: PackedVector3Array = [Vector3(90.0, 1.32, 0.36), Vector3(-140.0, 1.35, 0.36)]
@@ -60,6 +67,8 @@ extends Node3D
 @export var monitor_lift: float = 0.06
 @export var blink_led: Node3D
 @export var instrument_glow: Node3D
+## Ornament placed on the wall shelf (the rubber duck).
+@export var shelf_ornament: Node3D
 @export var sun: DirectionalLight3D
 @export var sun_window: int = 0
 ## The beam enters through windows[sun_window] and passes through this point.
@@ -111,6 +120,7 @@ func build() -> void:
 	_build_windows()
 	_place_monitors()
 	_place_lights()
+	_build_shelf()
 
 
 # ==========================================================================
@@ -622,6 +632,40 @@ func _rounded_bezel(w: float, h: float, r: float, depth: float) -> ArrayMesh:
 			st.add_vertex(p0)
 			st.add_vertex(p1)
 	return st.commit()
+
+
+## A flat pill-shaped shelf (a squashed capsule, so no sharp edges) on two
+## pebble brackets, just above a rib.
+func _build_shelf() -> void:
+	var wall_r := inner_radius - rib_depth - 0.004
+	var r := wall_r - shelf_depth * 0.5
+	var radial := -_dir(shelf_yaw)          # points from wall toward the centre
+	var tangent := _dir(shelf_yaw - 90.0)
+	var thick := 0.014
+	var cap := CapsuleMesh.new()
+	cap.radius = shelf_depth * 0.5
+	cap.height = shelf_width
+	cap.radial_segments = 24
+	cap.rings = 6
+	# Capsule axis (local Y) runs along the wall; squash local Z into the thickness.
+	var basis := Basis(radial, tangent, Vector3.UP * (thick / shelf_depth))
+	var centre := _pt(shelf_yaw, r, shelf_height)
+	_add_mesh(cap, Transform3D(basis, centre), handle_material, "Shelf")
+	for side in [-1.0, 1.0]:
+		var b := SphereMesh.new()
+		b.radius = 0.016
+		b.height = 0.05
+		var pos: Vector3 = _pt(shelf_yaw, wall_r - 0.012, shelf_height - 0.02) + tangent * side * shelf_width * 0.3
+		_add_mesh(b, Transform3D(Basis.IDENTITY, pos), handle_material, "ShelfBracket")
+	if shelf_ornament:
+		var top := centre + Vector3(0, thick * 0.5 - 0.001, 0) + radial * 0.008
+		var to_eye := Vector3.BACK
+		if eye:
+			to_eye = eye.global_position - top
+		to_eye.y = 0.0
+		# The duck faces +Z: turn it toward the seat, then a little to one side.
+		var face := Basis.looking_at(-to_eye.normalized(), Vector3.UP).rotated(Vector3.UP, deg_to_rad(25.0))
+		shelf_ornament.global_transform = Transform3D(face.scaled(Vector3.ONE * 1.15), top)
 
 
 func _place_lights() -> void:
