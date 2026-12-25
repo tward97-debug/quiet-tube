@@ -16,6 +16,11 @@ extends Camera3D
 ##                UI on the screen is fully interactive. Tapping off the
 ##                monitor, the HUD back button, Android Back or Esc zooms out.
 ##   ZOOMING_OUT  Tween back to the seated pose, then resume look control.
+##   STANDING_UP / SITTING_DOWN  Head eases between the chair and standing height.
+##   WALKING      Drag looks around (no yaw limit); a tap on the floor walks
+##                there (ShipBuilder keeps you on the deck and routes through
+##                doorways); a tap on the oxygen generator walks over and uses
+##                it; a tap on a monitor sits you down and zooms in.
 ##
 ## Input split (both project settings ON, see project.godot):
 ##   input_devices/pointing/emulate_mouse_from_touch = true  (Android)
@@ -27,8 +32,10 @@ extends Camera3D
 
 ## Emitted when a zoom-in starts (monitor) and when a zoom-out starts (null).
 signal focus_changed(monitor: CabinMonitor)
+## Emitted when the player starts standing up (true) or has sat down (false).
+signal posture_changed(standing: bool)
 
-enum State { SEATED, ZOOMING_IN, FOCUSED, ZOOMING_OUT }
+enum State { SEATED, ZOOMING_IN, FOCUSED, ZOOMING_OUT, STANDING_UP, WALKING, SITTING_DOWN }
 
 @export_group("Look")
 ## Yaw limits in degrees (0 = facing the drone monitor, + = turn left/port).
@@ -63,6 +70,12 @@ enum State { SEATED, ZOOMING_IN, FOCUSED, ZOOMING_OUT }
 ## Optional FOV change while focused (0 = keep current FOV).
 @export var focused_fov: float = 0.0
 
+@export_group("Walking")
+## The ship layout (walkable areas, doorway routing). Optional.
+@export var ship: ShipBuilder
+@export var walk_speed: float = 1.4
+@export var posture_duration: float = 0.7
+
 @export_group("Chair")
 ## The chair's swivel node; it turns with the player's yaw so the seat stays
 ## under you while the sunbeam slides across it.
@@ -90,6 +103,13 @@ var _mouse_pressed_on_screen: bool = false
 
 var _tween: Tween
 
+# Walking.
+var _seat_head_pos: Vector3
+var _floor_pos: Vector3           ## Where the player stands (y = 0).
+var _path := PackedVector3Array()
+var _on_arrive: Callable
+var _walked := 0.0
+
 
 func _ready() -> void:
 	_rest_origin = position
@@ -99,16 +119,19 @@ func _ready() -> void:
 	_target_yaw = _yaw
 	_target_pitch = _pitch
 	_apply_seated_transform()
+	_seat_head_pos = (get_parent() as Node3D).global_position
 
 
 func _process(delta: float) -> void:
-	if state != State.SEATED:
+	if state != State.SEATED and state != State.WALKING and state != State.STANDING_UP and state != State.SITTING_DOWN:
 		return
 	# Frame-rate independent exponential smoothing toward the drag target.
 	var w := 1.0 - exp(-look_smoothing * delta)
 	_yaw = lerpf(_yaw, _target_yaw, w)
 	_pitch = lerpf(_pitch, _target_pitch, w)
 	_apply_seated_transform()
+	if state == State.WALKING:
+		_step_walk(delta)
 
 
 # ==========================================================================
@@ -120,9 +143,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		zoom_out()
 		get_viewport().set_input_as_handled()
 		return
+	if event.is_action_pressed("ui_cancel") and state == State.WALKING:
+		sit_down()
+		get_viewport().set_input_as_handled()
+		return
 
 	match state:
-		State.SEATED:
+		State.SEATED, State.WALKING:
 			_handle_seated_input(event)
 		State.FOCUSED:
 			_handle_focused_input(event)
@@ -134,6 +161,8 @@ func _notification(what: int) -> void:
 	# Android system back button / gesture (needs application/config/quit_on_go_back = false).
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST and state == State.FOCUSED:
 		zoom_out()
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and state == State.WALKING:
+		sit_down()
 
 
 func _handle_seated_input(event: InputEvent) -> void:
@@ -147,7 +176,10 @@ func _handle_seated_input(event: InputEvent) -> void:
 		elif not t.pressed and t.index == _touch_index:
 			_touch_index = -1
 			if _is_tap(t.position):
-				_try_focus_at(t.position)
+				if state == State.WALKING:
+					_walk_tap(t.position)
+				else:
+					_try_focus_at(t.position)
 		get_viewport().set_input_as_handled()
 
 	elif event is InputEventScreenDrag:
@@ -163,7 +195,8 @@ func _handle_seated_input(event: InputEvent) -> void:
 		var sy := -1.0 if invert_look_y else 1.0
 		_target_yaw -= deg_to_rad(d.relative.x * deg_per_px) * sx
 		_target_pitch -= deg_to_rad(d.relative.y * deg_per_px) * sy
-		_target_yaw = clampf(_target_yaw, deg_to_rad(yaw_min_deg), deg_to_rad(yaw_max_deg))
+		if state != State.WALKING and yaw_max_deg - yaw_min_deg < 359.0:
+			_target_yaw = clampf(_target_yaw, deg_to_rad(yaw_min_deg), deg_to_rad(yaw_max_deg))
 		_target_pitch = clampf(_target_pitch, deg_to_rad(pitch_min_deg), deg_to_rad(pitch_max_deg))
 		get_viewport().set_input_as_handled()
 
@@ -225,7 +258,7 @@ func _is_tap(release_pos: Vector2) -> bool:
 # ==========================================================================
 ## Smoothly flies the camera to `monitor`'s FocusPoint and hands it input.
 func focus_monitor(monitor: CabinMonitor) -> void:
-	if monitor == null or state == State.ZOOMING_IN or state == State.ZOOMING_OUT:
+	if monitor == null or (state != State.SEATED and state != State.FOCUSED):
 		return
 	focused_monitor = monitor
 	_mouse_pressed_on_screen = false
@@ -298,6 +331,8 @@ func _try_focus_at(screen_pos: Vector2) -> void:
 	var monitor := _monitor_from_hit(hit)
 	if monitor:
 		focus_monitor(monitor)
+	elif not hit.is_empty() and (hit.collider as Node).is_in_group("doorway"):
+		stand_up(func() -> void: walk_to(Vector3(0, 0, 1.7)))
 	elif not hit.is_empty() and hit.collider.has_method("interact"):
 		hit.collider.interact()  # e.g. the cigarette dispenser
 
@@ -325,9 +360,131 @@ func _seated_local_transform() -> Transform3D:
 
 func _apply_seated_transform() -> void:
 	transform = _seated_local_transform()
-	if chair_swivel:
+	if chair_swivel and state == State.SEATED:
 		chair_swivel.rotation.y = _yaw * chair_follow
 
 
 func _screen_height() -> float:
 	return maxf(get_viewport().get_visible_rect().size.y, 1.0)
+
+
+# ==========================================================================
+# Standing, walking, sitting
+# ==========================================================================
+func is_standing() -> bool:
+	return state == State.STANDING_UP or state == State.WALKING or state == State.SITTING_DOWN
+
+
+## Get up from the chair (behind it, facing the doorway). `then` runs once up.
+func stand_up(then: Callable = Callable()) -> void:
+	if state != State.SEATED or ship == null:
+		return
+	_touch_index = -1
+	state = State.STANDING_UP
+	posture_changed.emit(true)
+	if ship:
+		ship.set_doorway_active(false)
+	_floor_pos = ShipBuilder.CHAIR_SPOT
+	var head := get_parent() as Node3D
+	if _tween and _tween.is_valid():
+		_tween.kill()
+	_tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_tween.tween_property(head, "global_position", _floor_pos + Vector3.UP * ShipBuilder.EYE_H, posture_duration)
+	_tween.tween_callback(func() -> void:
+		state = State.WALKING
+		if then.is_valid():
+			then.call())
+
+
+## Walk back to the chair and sit. `then` runs once seated.
+func sit_down(then: Callable = Callable()) -> void:
+	if state != State.WALKING:
+		return
+	walk_to(ShipBuilder.CHAIR_SPOT, func() -> void:
+		state = State.SITTING_DOWN
+		# Keep yaw in -PI..PI so the chair swivel doesn't spin round.
+		var wrapped := wrapf(_yaw, -PI, PI)
+		_target_yaw += wrapped - _yaw
+		_yaw = wrapped
+		var head := get_parent() as Node3D
+		if _tween and _tween.is_valid():
+			_tween.kill()
+		_tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		_tween.tween_property(head, "global_position", _seat_head_pos, posture_duration)
+		_tween.tween_callback(func() -> void:
+			state = State.SEATED
+			if ship:
+				ship.set_doorway_active(true)
+			posture_changed.emit(false)
+			if then.is_valid():
+				then.call()))
+
+
+## Walk to a floor point (clamped to the deck); `on_arrive` runs on arrival.
+func walk_to(target: Vector3, on_arrive: Callable = Callable()) -> void:
+	if state != State.WALKING or ship == null:
+		return
+	_path = ship.walk_path(_floor_pos, ship.walk_target(target))
+	_on_arrive = on_arrive
+
+
+func face_point(p: Vector3) -> void:
+	var dir := p - (get_parent() as Node3D).global_position
+	var want := atan2(-dir.x, -dir.z)
+	_target_yaw = _yaw + wrapf(want - _yaw, -PI, PI)
+	_target_pitch = clampf(atan2(dir.y, Vector2(dir.x, dir.z).length()), deg_to_rad(pitch_min_deg), deg_to_rad(pitch_max_deg))
+
+
+func _step_walk(delta: float) -> void:
+	var head := get_parent() as Node3D
+	if _path.is_empty():
+		head.global_position = head.global_position.lerp(_floor_pos + Vector3.UP * ShipBuilder.EYE_H, minf(1.0, delta * 8.0))
+		return
+	var goal := _path[0]
+	var to := goal - _floor_pos
+	to.y = 0.0
+	var step := walk_speed * delta
+	if to.length() <= step:
+		_floor_pos = goal
+		_path.remove_at(0)
+	else:
+		_floor_pos += to.normalized() * step
+	_walked += step
+	var bob := sin(_walked * 9.0) * 0.012
+	head.global_position = _floor_pos + Vector3.UP * (ShipBuilder.EYE_H + bob)
+	if _path.is_empty() and _on_arrive.is_valid():
+		var f := _on_arrive
+		_on_arrive = Callable()
+		f.call()
+
+
+func _walk_tap(screen_pos: Vector2) -> void:
+	var hit := _raycast(screen_pos)
+	if not hit.is_empty():
+		var c: Object = hit.collider
+		if c is CabinMonitor:
+			var mon := c as CabinMonitor
+			sit_down(func() -> void: focus_monitor(mon))
+			return
+		if c is OxygenGenerator:
+			var gen := c as OxygenGenerator
+			walk_to(ShipBuilder.GENERATOR_SPOT, func() -> void:
+				face_point(gen.global_position + Vector3(0, 1.0, 0))
+				gen.interact())
+			return
+		if c.has_method("interact"):
+			var node := c as Node3D
+			if node and node.global_position.distance_to(_floor_pos) < 1.0:
+				c.interact()
+			else:
+				walk_to(ShipBuilder.CHAIR_SPOT, func() -> void: c.interact())
+			return
+	# Otherwise: walk to where the tap ray meets the deck.
+	var from := project_ray_origin(screen_pos)
+	var dir := project_ray_normal(screen_pos)
+	if dir.y > -0.02:
+		# Looking level or up: walk a little way in that direction.
+		walk_to(_floor_pos + Vector3(dir.x, 0, dir.z).normalized() * 1.5)
+		return
+	var t := -from.y / dir.y
+	walk_to(from + dir * t)

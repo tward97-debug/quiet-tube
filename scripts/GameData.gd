@@ -99,6 +99,12 @@ const POD_CARGO_PER_LEVEL := 0.2
 const ENGINE_TIME_PER_LEVEL := 0.08
 const ARMOR_WEAR_PER_LEVEL := 0.15
 
+## Life support: the oxygen generator's efficiency slides from 100% to the
+## floor over O2_DECAY_S unless serviced (the pressure mini-game, aft room).
+## Automation and research run at that efficiency. Drones don't care.
+const O2_DECAY_S := 86400.0
+const O2_FLOOR := 0.5
+
 ## Rare finds: one of each, brought home by gather trips (mostly the Deep Belt).
 ## They go on the wall shelves. (The rubber duck is separate: drone #3's gift.)
 const COLLECTABLES := {

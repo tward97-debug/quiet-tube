@@ -56,6 +56,7 @@ func _initialize() -> void:
 	var conds := []
 	for d in g.drones:
 		conds.append("%d%% p%d e%d a%d" % [roundi(d.cond * 100), d.pod, d.engine, d.armor])
+	print("o2 services: ", g.stats_o2_services)
 	print("drones: ", conds, "   repairs: ", repairs, "   mods bought: ", mods)
 	quit()
 
@@ -81,6 +82,10 @@ func _checkin() -> void:
 		if g.is_drone_back(i):
 			g.collect_drone(i)
 			clicks += 1
+	# 1a. Walk aft and service the oxygen generator when it's below 80%.
+	if g.o2_efficiency() < 0.8:
+		g.service_o2()
+		clicks += 12
 	# 1b. Repair anything docked below 70%.
 	for i in g.drones.size():
 		if g.drones[i].cond < 0.7 and g.repair_drone(i) > 0.0:

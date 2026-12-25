@@ -1,5 +1,7 @@
 [gd_scene format=3]
 
+[ext_resource type="Script" path="res://scripts/ShipBuilder.gd" id="16_ship"]
+[ext_resource type="Script" path="res://scripts/OxygenGenerator.gd" id="17_o2"]
 [ext_resource type="Script" path="res://scripts/TrophyShelf.gd" id="15_trophy"]
 [ext_resource type="Script" path="res://scripts/Cabin.gd" id="1_cabin"]
 [ext_resource type="Shader" path="res://shaders/Starfield.gdshader" id="2_sky"]
@@ -490,7 +492,7 @@ mesh = SubResource("chair_arm_post")
 [node name="Head" type="Node3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.2, 0)
 
-[node name="SeatedCamera" type="Camera3D" parent="Head" node_paths=PackedStringArray("chair_swivel")]
+[node name="SeatedCamera" type="Camera3D" parent="Head" node_paths=PackedStringArray("chair_swivel", "ship")]
 unique_name_in_owner = true
 current = true
 fov = 65.0
@@ -503,6 +505,7 @@ pitch_min_deg = -70.0
 pitch_max_deg = 75.0
 initial_pitch_deg = -30.0
 chair_swivel = NodePath("../../Chair/Swivel")
+ship = NodePath("../../Ship")
 
 ; ---------------------------------------------------------------- HUD
 
@@ -561,3 +564,17 @@ horizontal_alignment = 1
 
 [node name="Trophies" type="Node3D" parent="."]
 script = ExtResource("15_trophy")
+
+[node name="OxygenGenerator" type="StaticBody3D" parent="."]
+unique_name_in_owner = true
+script = ExtResource("17_o2")
+
+[node name="Ship" type="Node3D" parent="." node_paths=PackedStringArray("generator")]
+unique_name_in_owner = true
+script = ExtResource("16_ship")
+hull_material = SubResource("hull_mat")
+rib_material = SubResource("rib_mat")
+frame_material = SubResource("frame_mat")
+deck_material = SubResource("deck_mat")
+glass_material = SubResource("glass_mat")
+generator = NodePath("../OxygenGenerator")

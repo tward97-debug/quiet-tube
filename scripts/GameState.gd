@@ -19,6 +19,7 @@ signal contract_completed(c: Dictionary)
 signal machine_unlocked(id: String)
 signal crafted(rid: String, n: int)   ## Any craft, by hand or automation.
 signal trophy_found(id: String)       ## A drone brought home a rare find.
+signal o2_serviced                    ## The oxygen generator was rebalanced.
 
 const SAVE_PATH := "user://save_data.json"
 const SAVE_TMP_PATH := "user://save_data.json.tmp"
@@ -57,6 +58,8 @@ var next_order_at: float = 0.0
 var stats_orders_done: int = 0
 var stats_smokes: int = 0
 var trophies: Dictionary = {}           ## collectable id -> true
+var o2_serviced_at: float = 0.0         ## unix time the generator was last serviced
+var stats_o2_services: int = 0
 
 var _last_sim_unix: float = 0.0
 var _autosave_timer: float = 0.0
@@ -118,8 +121,11 @@ func _simulate(t0: float, seconds: float) -> void:
 	var changed := false
 	for i in steps:
 		var t_end := t0 + h * (i + 1)
+		var eff := o2_efficiency(t_end)
+		if not research_active.is_empty() and eff < 1.0:
+			research_active.start += h * (1.0 - eff)   # research runs at eff speed
 		changed = _step_drones(t_end) or changed
-		changed = _step_automation(h) or changed
+		changed = _step_automation(h * eff) or changed
 		changed = _step_research(t_end) or changed
 		changed = _step_contracts(t_end) or changed
 		_step_market(h)
@@ -293,7 +299,26 @@ func toggle_auto(rid: String) -> void:
 
 ## Operations per minute for a recipe's automation.
 func auto_rate_per_min(rid: String) -> float:
-	return auto_levels.get(rid, 0) * 60.0 / GameData.AUTO_INTERVAL_S
+	return auto_levels.get(rid, 0) * 60.0 / GameData.AUTO_INTERVAL_S * o2_efficiency()
+
+
+# ==========================================================================
+# Life support
+# ==========================================================================
+## Oxygen generator efficiency (O2_FLOOR..1) at unix time `at` (default now).
+func o2_efficiency(at: float = -1.0) -> float:
+	if at < 0.0:
+		at = _now()
+	var k := clampf((at - o2_serviced_at) / GameData.O2_DECAY_S, 0.0, 1.0)
+	return 1.0 - (1.0 - GameData.O2_FLOOR) * k
+
+
+func service_o2() -> void:
+	o2_serviced_at = _now()
+	stats_o2_services += 1
+	save_game()
+	o2_serviced.emit()
+	state_changed.emit()
 
 
 # ==========================================================================
@@ -985,7 +1010,7 @@ func start_research(id: String) -> bool:
 func research_remaining_s() -> float:
 	if research_active.is_empty():
 		return 0.0
-	return maxf(0.0, research_active.start + research_active.duration - _now())
+	return maxf(0.0, research_active.start + research_active.duration - _now()) / o2_efficiency()
 
 
 # ==========================================================================
@@ -994,7 +1019,8 @@ func research_remaining_s() -> float:
 func _snapshot() -> Dictionary:
 	return {"credits": credits, "made": stats_made.duplicate(), "trips": stats_trips,
 		"research": research_done.size(), "returned": _docked_returned(), "duck": has_duck,
-		"orders": stats_orders_done, "machines": machines.keys(), "trophies": trophies.keys()}
+		"orders": stats_orders_done, "machines": machines.keys(), "trophies": trophies.keys(),
+		"o2": o2_efficiency()}
 
 
 func _docked_returned() -> int:
@@ -1022,6 +1048,7 @@ func _build_report(before: Dictionary, elapsed: float) -> Dictionary:
 		"orders": stats_orders_done - before.orders,
 		"new_machines": machines.keys().filter(func(m): return not before.machines.has(m)),
 		"trophies": trophies.keys().filter(func(t): return not before.trophies.has(t)),
+		"o2": o2_efficiency(),
 	}
 
 
@@ -1048,6 +1075,7 @@ func save_game() -> void:
 		"story_done": story_done, "next_contract_id": next_contract_id,
 		"next_order_at": next_order_at, "stats_orders_done": stats_orders_done,
 		"stats_smokes": stats_smokes, "trophies": trophies,
+		"o2_serviced_at": o2_serviced_at, "stats_o2_services": stats_o2_services,
 	}
 	var f := FileAccess.open(SAVE_TMP_PATH, FileAccess.WRITE)
 	if f == null:
@@ -1110,6 +1138,8 @@ func load_game() -> void:
 	stats_orders_done = int(d.get("stats_orders_done", 0))
 	stats_smokes = int(d.get("stats_smokes", 0))
 	trophies = d.get("trophies", {})
+	o2_serviced_at = float(d.get("o2_serviced_at", _now()))   # older saves: freshly serviced
+	stats_o2_services = int(d.get("stats_o2_services", 0))
 	contracts = []
 	for c in d.get("contracts", []):
 		c.needs = _int_dict(c.needs)
@@ -1147,6 +1177,8 @@ func _new_game() -> void:
 	stats_orders_done = 0
 	stats_smokes = 0
 	trophies = {}
+	o2_serviced_at = _now()
+	stats_o2_services = 0
 	_last_sim_unix = _now()
 
 
@@ -1178,6 +1210,7 @@ func debug_skip_time(seconds: float) -> void:
 			c.deadline = float(c.deadline) - seconds
 	if next_order_at > 0.0:
 		next_order_at -= seconds
+	o2_serviced_at -= seconds
 	_tick()
 
 

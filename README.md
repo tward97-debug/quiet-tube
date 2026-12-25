@@ -23,6 +23,10 @@ GameState (autoload)              ── all state; wall-clock simulation (live 
    │      (all extend MonitorUI.gd: controls built in code, rebuilt only when the layout changes)
    └── Cabin.gd           HUD, away report, LED blink, duck, machines appearing, smoke break
 
+The ship: ShipBuilder.gd (corridor + life-support room aft of the cockpit doorway,
+walkable areas), OxygenGenerator.gd, PressureGame.gd (the service mini-game).
+SeatedCamera.gd also handles standing up, tap-to-move walking and sitting down.
+
 Ship props: TrophyShelf.gd (rare finds on two wall shelves), Assembler.gd (robot arm welds on every PARTS/SYSTEMS craft), CigDispenser.gd
 (tap it), SmokeBreak.gd (first-person cigarette under the camera), MeshKit.gd (rounded boxes).
 
@@ -48,14 +52,20 @@ CabinBuilder.gd (@tool) ── generates cabinet, ribs, stringers, cables, windo
    repair with bolts (150 for a full repair, works while out) and buy its own cargo pod,
    engine and armour levels (5 each). Maintenance Routines research makes auto drones
    repair themselves. Seven rare finds turn up on gather trips and go on the wall shelves.
-5. **Contracts (COMMS).** Story deals trade goods for machines that appear in the ship:
+5. **Life support.** STAND UP (or tap the doorway behind the seat) and tap the floor to
+   walk aft down the corridor to the life-support room. The oxygen generator slides from
+   100% to 50% over a day; automation and research run at that speed (drones don't
+   care). Tap it to service it: pump and vent three pressure chambers until all three
+   needles sit in the green band and the seal holds. O2 shows top right and above the
+   cockpit doorway. SIT DOWN walks you back to the chair.
+6. **Contracts (COMMS).** Story deals trade goods for machines that appear in the ship:
    60 bolts get Captain Oduya's **cigarette dispenser** (tap it for a smoke break);
    30 batteries + 200 bolts get Kessler's **Assembler**, which unlocks the PARTS and
    SYSTEMS pages. Timed orders pay 1.8-2.6x base price for a pile of one item and don't
    hurt market demand. Drones carry deliveries (DELIVER job, or SEND DRONE on COMMS).
-6. **Spend.** Drones (each gated by a sales milestone: 150 bolts, 40 batteries, 1500 chips,
+7. **Spend.** Drones (each gated by a sales milestone: 150 bolts, 40 batteries, 1500 chips,
    40 boards), cargo upgrades, per-recipe automation (1 op / 20 s per level), and tokens.
-7. **Research.** Tokens start one project at a time; it runs in real time, offline too.
+8. **Research.** Tokens start one project at a time; it runs in real time, offline too.
 
 Items: bolts · batteries (Ni ingot + bolts) · chips (wafer) · copper wire · circuit boards
 (chips + Ni + bolts) · servos (steel + battery + Ni) · solar panels (wafers + steel + bolts)

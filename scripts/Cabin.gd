@@ -13,6 +13,13 @@ extends Node3D
 @onready var assembler: Node3D = %Assembler
 @onready var dispenser: CigDispenser = %CigDispenser
 @onready var smoke_break: SmokeBreak = %SmokeBreak
+@onready var generator: OxygenGenerator = %OxygenGenerator
+@onready var hud: CanvasLayer = $HUD
+
+var _posture_button: Button
+var _o2_label: Label
+var _o2_t := 0.0
+var _game: PressureGame
 
 var _report_tween: Tween
 
@@ -46,6 +53,78 @@ func _ready() -> void:
 	GameState.crafted.connect(_on_crafted)
 	GameState.contract_completed.connect(_on_contract_completed)
 	dispenser.used.connect(smoke_break.play)
+
+	_build_ship_hud()
+	camera.posture_changed.connect(_on_posture_changed)
+	generator.use_requested.connect(_open_pressure_game)
+
+
+# --- Walking / life support HUD ------------------------------------------------
+func _build_ship_hud() -> void:
+	_posture_button = Button.new()
+	_posture_button.text = "STAND UP"
+	_posture_button.theme = back_button.theme
+	_posture_button.add_theme_font_size_override("font_size", 30)
+	_posture_button.anchor_left = 1.0
+	_posture_button.anchor_right = 1.0
+	_posture_button.anchor_top = 1.0
+	_posture_button.anchor_bottom = 1.0
+	_posture_button.offset_left = -254.0
+	_posture_button.offset_right = -24.0
+	_posture_button.offset_top = -110.0
+	_posture_button.offset_bottom = -24.0
+	_posture_button.pressed.connect(func() -> void:
+		if camera.is_standing():
+			camera.sit_down()
+		else:
+			camera.stand_up(func() -> void: camera.walk_to(Vector3(0, 0, 1.7))))
+	hud.add_child(_posture_button)
+	_o2_label = Label.new()
+	_o2_label.add_theme_font_size_override("font_size", 28)
+	_o2_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	_o2_label.add_theme_constant_override("outline_size", 6)
+	_o2_label.anchor_left = 1.0
+	_o2_label.anchor_right = 1.0
+	_o2_label.offset_left = -320.0
+	_o2_label.offset_right = -28.0
+	_o2_label.offset_top = 28.0
+	_o2_label.offset_bottom = 70.0
+	_o2_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_o2_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(_o2_label)
+
+
+func _process(delta: float) -> void:
+	_o2_t += delta
+	var e := GameState.o2_efficiency()
+	_o2_label.text = "O2  %d%%" % roundi(e * 100.0)
+	var col := Color(0.55, 1.0, 0.75, 0.55) if e >= 0.75 else Color(1.0, 0.75, 0.25) if e >= 0.6 else Color(1.0, 0.35, 0.3)
+	if e < 0.6 and fmod(_o2_t, 1.2) > 0.8:
+		col.a = 0.35
+	_o2_label.add_theme_color_override("font_color", col)
+	_posture_button.visible = not camera.is_focused() and _game == null \
+		and (camera.state == SeatedCamera.State.SEATED or camera.state == SeatedCamera.State.WALKING)
+
+
+func _on_posture_changed(standing: bool) -> void:
+	_posture_button.text = "SIT DOWN" if standing else "STAND UP"
+	if standing:
+		hint_label.text = "Tap the floor to walk  |  Tap the oxygen generator to service it"
+		hint_label.modulate.a = 0.55
+		var t := create_tween()
+		t.tween_interval(5.0)
+		t.tween_property(hint_label, "modulate:a", 0.0, 1.5)
+
+
+func _open_pressure_game() -> void:
+	if _game:
+		return
+	_game = PressureGame.new()
+	_game.finished.connect(func(ok: bool) -> void:
+		_game = null
+		if ok:
+			_show_text("Oxygen generator rebalanced.\nAutomation and research back to full speed."))
+	hud.add_child(_game)
 
 
 func _notification(what: int) -> void:
@@ -124,6 +203,8 @@ func _show_report(r: Dictionary) -> void:
 		lines.append("Drone 3 brought back... a rubber duck? It's on the shelf.")
 	for t in r.get("trophies", []):
 		lines.append("Rare find: %s. It's on the shelf." % GameData.COLLECTABLES[t].name)
+	if r.has("o2") and r.o2 < 0.9:
+		lines.append("Life support at %d%%: everything aft runs slower. Service the oxygen generator." % roundi(r.o2 * 100.0))
 	if r.drones_waiting > 0:
 		lines.append("%d drone%s waiting in the bay" % [r.drones_waiting, "" if r.drones_waiting == 1 else "s"])
 	_show_text("\n".join(lines))

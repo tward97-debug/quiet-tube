@@ -41,8 +41,14 @@ extends Node3D
 @export var cables: PackedVector3Array = [
 	Vector3(122.0, 0.010, 0), Vector3(125.0, 0.010, 0), Vector3(128.0, 0.014, 1),
 	Vector3(135.0, 0.012, 0), Vector3(138.0, 0.009, 2),
-	Vector3(142.0, 0.016, 0), Vector3(145.0, 0.010, 1), Vector3(178.0, 0.010, 0),
+	Vector3(142.0, 0.016, 0), Vector3(145.0, 0.010, 1),
 ]
+
+@export_group("Doorway")
+## Opening in the wall (and a gap in the cabinet) leading aft to the corridor.
+@export var door_yaw: float = 180.0
+@export var door_half_deg: float = 22.0
+@export var door_height: float = 1.8
 
 @export_group("Shelf")
 ## Small rounded wall shelf above the monitors (holds the rubber duck).
@@ -53,7 +59,7 @@ extends Node3D
 
 @export_group("Windows")
 ## x = yaw, y = centre height, z = cut-out radius.
-@export var windows: PackedVector3Array = [Vector3(90.0, 1.32, 0.36), Vector3(-140.0, 1.35, 0.36)]
+@export var windows: PackedVector3Array = [Vector3(90.0, 1.32, 0.36), Vector3(-118.0, 1.35, 0.36)]
 @export var hull: CSGCombiner3D
 
 @export_group("Placement")
@@ -76,7 +82,7 @@ extends Node3D
 @export var assembler_node: Node3D
 @export var dispenser_node: Node3D
 @export var assembler_yaw: float = 102.0
-@export var dispenser_yaw: float = 160.0
+@export var dispenser_yaw: float = 138.0
 @export var sun: DirectionalLight3D
 @export var sun_window: int = 0
 ## The beam enters through windows[sun_window] and passes through this point.
@@ -130,6 +136,7 @@ func build() -> void:
 	_place_lights()
 	_build_shelf()
 	_place_props()
+	_build_doorway()
 
 
 # ==========================================================================
@@ -295,9 +302,11 @@ func _build_cabinet() -> void:
 	var nose_r := t * 0.5
 	var nose_c := lip + nose_r
 	var top := _new_st()
-	_annulus(top, nose_c, inner_radius, h, true)
+	var c0 := _cab_a0()
+	var c1 := _cab_a1()
+	_annulus(top, nose_c, inner_radius, h, true, c0, c1)
 	if nose_c < r_in:
-		_annulus(top, nose_c, r_in, h - t, false)
+		_annulus(top, nose_c, r_in, h - t, false, c0, c1)
 	var half := PackedVector2Array()
 	var half_n := PackedVector2Array()
 	for i in 9:
@@ -305,30 +314,36 @@ func _build_cabinet() -> void:
 		half_n.append(Vector2(cos(ang), sin(ang)))
 		half.append(half_n[i] * nose_r)
 	var nose_frames: Array = []
-	for i in SEGMENTS:
-		var a := -180.0 + 360.0 * i / SEGMENTS
+	for i in SEGMENTS + 1:
+		var a := lerpf(c0, c1, float(i) / SEGMENTS)
 		nose_frames.append([_pt(a, nose_c, h - nose_r), _dir(a), Vector3.UP, 1.0])
-	_sweep(top, nose_frames, [half, half_n], true, false)
+	_sweep(top, nose_frames, [half, half_n], false, false)
 	_commit(top, cabinet_material, "CabinetTop")
 
 	# Carcass behind the doors (dark, shows through the door gaps) + toe kick.
 	var body := _new_st()
-	_cyl_band(body, r_in, toe_kick_height, h - t, -180.0, 180.0, true)
-	_annulus(body, r_in, r_in + toe_kick_depth, toe_kick_height, false)
-	_cyl_band(body, r_in + toe_kick_depth, 0.0, toe_kick_height, -180.0, 180.0, true)
+	_cyl_band(body, r_in, toe_kick_height, h - t, c0, c1, true)
+	_annulus(body, r_in, r_in + toe_kick_depth, toe_kick_height, false, c0, c1)
+	_cyl_band(body, r_in + toe_kick_depth, 0.0, toe_kick_height, c0, c1, true)
 	_commit(body, backing_material, "CabinetCarcass")
+	# End panels where the cabinet stops at the doorway.
+	var ends := _new_st()
+	_quad(ends, _pt(c0, inner_radius, 0.0), _pt(c0, r_in, 0.0), _pt(c0, r_in, h), _pt(c0, inner_radius, h), _dir(c0 - 90.0))
+	_quad(ends, _pt(c1, r_in, 0.0), _pt(c1, inner_radius, 0.0), _pt(c1, inner_radius, h), _pt(c1, r_in, h), _dir(c1 + 90.0))
+	_commit(ends, cabinet_material, "CabinetEnds")
 
 	# Doors: slightly proud panels with hairline gaps, one handle each.
-	var count := maxi(roundi(TAU * r_in / door_width_target), 6)
-	var step := 360.0 / count
+	var span := c1 - c0
+	var count := maxi(roundi(deg_to_rad(span) * r_in / door_width_target), 6)
+	var step := span / count
 	var gap_deg := rad_to_deg(0.004 / r_in)
 	var door_r := r_in - 0.006
 	var y0 := toe_kick_height + 0.015
 	var y1 := h - t - 0.015
 	var doors := _new_st()
 	for i in count:
-		var a0 := -180.0 + i * step + gap_deg
-		var a1 := -180.0 + (i + 1) * step - gap_deg
+		var a0 := c0 + i * step + gap_deg
+		var a1 := c0 + (i + 1) * step - gap_deg
 		_cyl_band(doors, door_r, y0, y1, a0, a1, true, SEGMENTS * 2)
 		# Door edges (thickness), so the gaps read as real gaps.
 		_quad(doors, _pt(a0, door_r, y0), _pt(a0, r_in, y0), _pt(a0, r_in, y1), _pt(a0, door_r, y1), _dir(a0 - 90.0))
@@ -346,7 +361,7 @@ func _build_cabinet() -> void:
 
 	# Faint LED strip under the worktop lip: the cabin's "night light".
 	var strip := _new_st()
-	_cyl_band(strip, r_in - 0.001, h - t - 0.006, h - t - 0.002, -180.0, 180.0, true)
+	_cyl_band(strip, r_in - 0.001, h - t - 0.006, h - t - 0.002, c0, c1, true)
 	_commit(strip, led_strip_material, "CabinetLedStrip", false)
 
 
@@ -376,6 +391,45 @@ func _build_floor_and_ceiling() -> void:
 	hm.material_override = frame_material
 	hm.position = Vector3(0, interior_height - 0.012, 0)
 	_gen.add_child(hm)
+
+
+## The cabinet runs round the wall from c0 to c1, leaving the doorway clear.
+func _cab_a0() -> float:
+	return door_yaw + door_half_deg - 360.0
+
+
+func _cab_a1() -> float:
+	return door_yaw - door_half_deg
+
+
+## Cuts the aft doorway through the hull, floors it, and frames it with
+## rounded jambs and a lintel.
+func _build_doorway() -> void:
+	var out := _dir(door_yaw)
+	var side := _dir(door_yaw - 90.0)
+	var half_w := inner_radius * sin(deg_to_rad(door_half_deg))
+	var inner_z := inner_radius * cos(deg_to_rad(door_half_deg))
+	if hull:
+		var cut := CSGBox3D.new()
+		cut.set_meta("generated", true)
+		cut.operation = CSGShape3D.OPERATION_SUBTRACTION
+		cut.size = Vector3(half_w * 2.0, door_height, 0.4)
+		cut.material = frame_material
+		cut.transform = Transform3D(_facing(out), out * (inner_radius + 0.05) + Vector3.UP * door_height * 0.5)
+		hull.add_child(cut)
+	# Floor plate across the cabinet gap, out to the corridor deck.
+	var plate := BoxMesh.new()
+	plate.size = Vector3(half_w * 2.0 + 0.04, 0.01, inner_radius + 0.1 - (_r_in() + toe_kick_depth) + 0.05)
+	var mid_r := (_r_in() + toe_kick_depth - 0.05 + inner_radius + 0.1) * 0.5
+	_add_mesh(plate, Transform3D(_facing(out), out * mid_r + Vector3.UP * 0.005), floor_material, "DoorPlate")
+	# Jambs + lintel: rounded bars that hide the raw cut edges.
+	var t := 0.06
+	for sgn in [-1.0, 1.0]:
+		var jamb := MeshKit.rounded_box(Vector3(t, door_height + t, 0.12), 0.025)
+		var pos: Vector3 = out * (inner_z + 0.03) + side * sgn * (half_w + t * 0.35) + Vector3.UP * (door_height + t) * 0.5
+		_add_mesh(jamb, Transform3D(_facing(out), pos), frame_material, "DoorJamb")
+	var lintel := MeshKit.rounded_box(Vector3(half_w * 2.0 + t * 1.7, t, 0.12), 0.025)
+	_add_mesh(lintel, Transform3D(_facing(out), out * (inner_z + 0.03) + Vector3.UP * (door_height + t * 0.35)), frame_material, "DoorLintel")
 
 
 # ==========================================================================
@@ -422,6 +476,9 @@ func _rib_arcs(y: float, r: float) -> Array[Vector2]:
 		if dy < reach:
 			var half := rad_to_deg(asin(clampf(sqrt(reach * reach - dy * dy) / r, 0.0, 1.0)))
 			gaps.append(Vector2(w.x - half, w.x + half))
+	if y < door_height + 0.08:
+		var dh := door_half_deg + rad_to_deg((0.06 + rib_width * 0.5) / r)
+		gaps.append(Vector2(door_yaw - dh, door_yaw + dh))
 	if gaps.is_empty():
 		return [Vector2(-180.0, 180.0)]
 	gaps.sort_custom(func(p: Vector2, q: Vector2) -> bool: return p.x < q.x)
@@ -443,6 +500,8 @@ func _build_stringers() -> void:
 		for w in windows:
 			if absf(wrapf(yaw - w.x, -180.0, 180.0)) < rad_to_deg((w.z + 0.08) / inner_radius):
 				blocked = true
+		if absf(wrapf(yaw - door_yaw, -180.0, 180.0)) < door_half_deg + 6.0:
+			blocked = true
 		if blocked:
 			continue
 		var r := inner_radius - rib_depth * 0.5
