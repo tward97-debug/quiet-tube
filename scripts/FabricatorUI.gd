@@ -28,7 +28,7 @@ func build(root: VBoxContainer) -> void:
 	for i in GameData.PAGES.size():
 		var p: String = GameData.PAGES[i]
 		var open := _page_unlocked(p)
-		var b := btn(tabs, p if open else "????", func() -> void: set_page(i), 0, 20)
+		var b := btn(tabs, p if open else "????", func() -> void: set_page(i), 0, 17)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.toggle_mode = true
 		b.set_pressed_no_signal(i == page)
@@ -67,15 +67,24 @@ func _recipe_row(root: Control, rid: String) -> void:
 	if not GameState.is_recipe_unlocked(rid):
 		var b := btn(h, "????", func() -> void: pass, 150)
 		b.disabled = true
-		lbl(h, "Unknown process. Research: " + String(GameData.RESEARCH[r.research].name), 18, FAINT, true)
+		var why := ""
+		if r.research != "" and not GameState.research_done.has(r.research):
+			why = "Unknown process. Research: " + String(GameData.RESEARCH[r.research].name)
+		else:
+			why = "Needs the %s. Look for a deal on COMMS." % String(GameData.MACHINES[r.machine].name)
+		var wl := lbl(h, why, 18, FAINT, true)
+		wl.clip_text = true
 		return
 	var go := btn(h, r.verb, func() -> void: _craft(rid), 150)
 	var mid := vbox(h, 0)
 	mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mid.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var out_text := "1 Drone" if r.get("makes_drone", false) else io_text(r["out"])
-	lbl(mid, "%s  >  %s" % [io_text(r["in"]), out_text], 19, GREEN)
+	var recipe_text := "%s  >  %s" % [io_text(r["in"]), out_text]
+	var rl := lbl(mid, recipe_text, 16 if r.has("machine") else 19, GREEN)
+	rl.clip_text = true
 	var sub := lbl(mid, "", 16, DIM)
+	sub.clip_text = true
 	# Automation controls.
 	var lvl: int = GameState.auto_levels.get(rid, 0)
 	var auto_buy: Button = null

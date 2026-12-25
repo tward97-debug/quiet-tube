@@ -10,6 +10,10 @@
 [ext_resource type="PackedScene" path="res://scenes/ResearchUI.tscn" id="9_research_ui"]
 [ext_resource type="Theme" path="res://ui/monitor_theme.tres" id="8_theme"]
 [ext_resource type="PackedScene" path="res://scenes/RubberDuck.tscn" id="10_duck"]
+[ext_resource type="PackedScene" path="res://scenes/ContractsUI.tscn" id="11_comms_ui"]
+[ext_resource type="Script" path="res://scripts/Assembler.gd" id="12_assembler"]
+[ext_resource type="Script" path="res://scripts/CigDispenser.gd" id="13_dispenser"]
+[ext_resource type="Script" path="res://scripts/SmokeBreak.gd" id="14_smoke"]
 
 ; ---------------------------------------------------------------- environment
 [sub_resource type="ShaderMaterial" id="sky_mat"]
@@ -230,15 +234,17 @@ material = SubResource("hull_mat")
 ; ---------------------------------------------------------------- cabinet + structure
 ; Generates the wraparound floor cabinet, ribs, stringers, cables, windows,
 ; and places the monitors / LEDs / sun from its parameters.
-[node name="CabinBuilder" type="Node3D" parent="." node_paths=PackedStringArray("hull", "eye", "monitors", "blink_led", "instrument_glow", "sun", "shelf_ornament")]
+[node name="CabinBuilder" type="Node3D" parent="." node_paths=PackedStringArray("hull", "eye", "monitors", "blink_led", "instrument_glow", "sun", "shelf_ornament", "assembler_node", "dispenser_node")]
 script = ExtResource("3_builder")
 hull = NodePath("../Hull")
 eye = NodePath("../Head")
-monitors = [NodePath("../DroneMonitor"), NodePath("../FabricatorMonitor"), NodePath("../ResearchMonitor")]
+monitors = [NodePath("../DroneMonitor"), NodePath("../FabricatorMonitor"), NodePath("../ResearchMonitor"), NodePath("../CommsMonitor")]
 blink_led = NodePath("../Console/BlinkLed")
 instrument_glow = NodePath("../Console/InstrumentGlow")
 sun = NodePath("../Sun")
 shelf_ornament = NodePath("../RubberDuck")
+assembler_node = NodePath("../Assembler")
+dispenser_node = NodePath("../CigDispenser")
 cabinet_material = SubResource("console_mat")
 door_material = SubResource("door_mat")
 backing_material = SubResource("backing_mat")
@@ -386,6 +392,50 @@ render_target_update_mode = 4
 [node name="FocusPoint" type="Marker3D" parent="ResearchMonitor"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.22)
 
+; Further to starboard: COMMS, where contracts come in.
+[node name="CommsMonitor" type="StaticBody3D" parent="."]
+collision_layer = 2
+collision_mask = 0
+script = ExtResource("4_monitor")
+monitor_id = &"comms"
+screen_size = Vector2(0.4, 0.25)
+
+[node name="Bezel" type="MeshInstance3D" parent="CommsMonitor"]
+mesh = SubResource("drone_bezel")
+
+[node name="Arm" type="MeshInstance3D" parent="CommsMonitor"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.2, -0.04)
+mesh = SubResource("monitor_arm")
+
+[node name="Screen" type="MeshInstance3D" parent="CommsMonitor"]
+mesh = SubResource("drone_screen")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="CommsMonitor"]
+shape = SubResource("drone_shape")
+
+[node name="SubViewport" type="SubViewport" parent="CommsMonitor"]
+disable_3d = true
+size = Vector2i(800, 500)
+render_target_update_mode = 4
+
+[node name="ContractsUI" parent="CommsMonitor/SubViewport" instance=ExtResource("11_comms_ui")]
+
+[node name="FocusPoint" type="Marker3D" parent="CommsMonitor"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.22)
+
+; Machines won from contracts. Hidden until owned (Cabin.gd); CabinBuilder places them.
+[node name="Assembler" type="Node3D" parent="."]
+unique_name_in_owner = true
+visible = false
+script = ExtResource("12_assembler")
+
+[node name="CigDispenser" type="StaticBody3D" parent="."]
+unique_name_in_owner = true
+visible = false
+collision_layer = 0
+collision_mask = 0
+script = ExtResource("13_dispenser")
+
 ; Found by drone #3 on its first trip home. Shown once GameState.has_duck.
 [node name="RubberDuck" parent="." instance=ExtResource("10_duck")]
 unique_name_in_owner = true
@@ -453,6 +503,11 @@ initial_pitch_deg = -30.0
 chair_swivel = NodePath("../../Chair/Swivel")
 
 ; ---------------------------------------------------------------- HUD
+
+[node name="SmokeBreak" type="Node3D" parent="Head/SeatedCamera"]
+unique_name_in_owner = true
+script = ExtResource("14_smoke")
+
 [node name="HUD" type="CanvasLayer" parent="."]
 
 [node name="BackButton" type="Button" parent="HUD"]

@@ -10,6 +10,9 @@ extends Node3D
 @onready var hint_label: Label = %HintLabel
 @onready var blink_led: MeshInstance3D = %BlinkLed
 @onready var duck: Node3D = %RubberDuck
+@onready var assembler: Node3D = %Assembler
+@onready var dispenser: CigDispenser = %CigDispenser
+@onready var smoke_break: SmokeBreak = %SmokeBreak
 
 var _report_tween: Tween
 
@@ -36,6 +39,13 @@ func _ready() -> void:
 	duck.visible = GameState.has_duck
 	GameState.duck_found.connect(_on_duck_found)
 
+	assembler.visible = GameState.machines.has("assembler")
+	dispenser.set_owned(GameState.machines.has("dispenser"))
+	GameState.machine_unlocked.connect(_on_machine_unlocked)
+	GameState.crafted.connect(_on_crafted)
+	GameState.contract_completed.connect(_on_contract_completed)
+	dispenser.used.connect(smoke_break.play)
+
 
 func _notification(what: int) -> void:
 	# Seated + Android Back = leave the game (we disabled auto-quit so that
@@ -49,6 +59,34 @@ func _on_focus_changed(monitor: CabinMonitor) -> void:
 	back_button.visible = monitor != null
 	if monitor:
 		hint_label.modulate.a = 0.0
+
+
+func _on_machine_unlocked(id: String) -> void:
+	var node: Node3D = assembler if id == "assembler" else dispenser
+	if id == "dispenser":
+		dispenser.set_owned(true)
+	node.visible = true
+	_pop_in(node)
+	if id == "assembler":
+		_show_text("The Assembler has been installed behind you, under the port window.\nPARTS and SYSTEMS are open on the Fabricator.")
+	else:
+		_show_text("Captain Oduya's cigarette machine is bolted to the worktop behind you.\nTap it for a smoke break.")
+
+
+func _on_crafted(rid: String, _n: int) -> void:
+	if GameData.RECIPES[rid].get("machine", "") == "assembler":
+		assembler.work()
+
+
+func _on_contract_completed(c: Dictionary) -> void:
+	if not c.story:
+		_show_text("%s: order complete.\n+%s cr" % [c.client, GameState.format_int(int(c.credits))])
+
+
+func _pop_in(node: Node3D) -> void:
+	var final_scale := node.scale
+	node.scale = final_scale * 0.01
+	create_tween().tween_property(node, "scale", final_scale, 0.6).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func _on_duck_found() -> void:

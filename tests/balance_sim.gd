@@ -6,16 +6,22 @@ extends SceneTree
 ## day), sleeps the rest. Each check-in: collect drones, press every craft
 ## button it can, buy things by priority, start research, relaunch drones.
 
-const DAYS := 14
+const DAYS := 24
 const CHECKIN_MIN := 20.0
 const AWAKE_H := 14.0
 const RESEARCH_ORDER := ["nickel_survey", "short_hops", "furnace_auto", "battery_chem", "caster_auto", "flight_scheduler",
 	"mill_auto", "silica_survey", "lithography", "assembler_auto", "ion_engines", "photovoltaics",
-	"litho_auto", "servo_design", "circuit_design", "control_systems", "drone_fab"]
+	"litho_auto", "servo_design", "copper_survey", "circuit_design", "motor_design", "control_systems",
+	"satellites", "robotics", "drone_fab", "habitats"]
+
+const CRAFT_ORDER := ["melt_iron", "cast_steel", "refine_nickel", "grow_wafer", "smelt_copper",
+	"make_habitat", "make_drone", "make_satellite", "make_arm", "make_control", "make_motor",
+	"make_servo", "make_panel", "make_board", "make_battery", "etch_chips", "draw_wire", "machine_bolts"]
 
 var g
 var t := 0.0              ## simulated seconds since start
 var clicks := 0
+var orders_done := 0
 var log_lines: Array[String] = []
 var seen := {}
 
@@ -24,11 +30,17 @@ func _initialize() -> void:
 	g = load("res://scripts/GameState.gd").new()
 	g._new_game()
 	g.research_completed.connect(func(id): _mark("research: " + GameData.RESEARCH[id].name))
+	g.machine_unlocked.connect(func(id): _mark("MACHINE: " + id))
+	g.contract_completed.connect(func(c): if not c.story: orders_done += 1)
 	var day_s := 86400.0
 	while t < DAYS * day_s:
 		var day_t := fmod(t, day_s)
 		_checkin()
 		if fmod(t, day_s) < 1.0:
+			var dj := []
+			for d in g.drones:
+				dj.append("%s%s%s" % [d.job, "/A" if d.auto else "", "/out" if d.active else ""])
+			log_lines.append("   day %d drones=%s contracts=%s" % [int(t / 86400.0), dj, g.contracts.map(func(c): return [c.id, c.needs, c.delivered])])
 			log_lines.append("   inv=%s sold=%s auto=%s" % [g.inventory, g.stats_sold, g.auto_levels])
 		if day_t + CHECKIN_MIN * 60.0 <= AWAKE_H * 3600.0:
 			_advance(CHECKIN_MIN * 60.0)
@@ -37,7 +49,7 @@ func _initialize() -> void:
 	_mark("END")
 	for l in log_lines:
 		print(l)
-	print("total button presses: ", clicks)
+	print("total button presses: ", clicks, "   orders completed: ", orders_done)
 	quit()
 
 
@@ -62,9 +74,10 @@ func _checkin() -> void:
 		if g.is_drone_back(i):
 			g.collect_drone(i)
 			clicks += 1
-	# 2. Craft everything, upstream first (twice so outputs feed the next step).
+	# 2. Craft: refine raw ore first, then build top-down so the most valuable
+	#    recipes get first pick of the parts (twice, so outputs feed onward).
 	for pass_i in 2:
-		for rid in GameData.RECIPES:
+		for rid in CRAFT_ORDER:
 			while g.can_craft(rid):
 				g.craft(rid)
 				clicks += 1
@@ -117,13 +130,18 @@ func _checkin() -> void:
 	for j in g.available_jobs():
 		if j.begins_with("gather"):
 			ores.append(j)
+	var trade_job := "sell:mix"
+	for story in [true, false]:
+		for c in g.contracts:
+			if c.story == story and trade_job == "sell:mix" and _can_fill(c):
+				trade_job = "deliver:" + String(c.id)
 	for i in g.drones.size():
 		var d: Dictionary = g.drones[i]
 		var job := ""
 		if i == 0 and g.drones.size() > 1:
-			job = "sell:mix"
+			job = trade_job
 		elif g.drones.size() == 1:
-			job = "sell:mix" if sellable_units >= g.cargo_capacity() * 0.5 else _pick_ore(ores)
+			job = trade_job if trade_job != "sell:mix" else "sell:mix" if sellable_units >= g.cargo_capacity() * 0.5 else _pick_ore(ores)
 		else:
 			job = ores[(i + int(t / 3600.0)) % ores.size()]
 		if d.active:
@@ -140,9 +158,21 @@ func _checkin() -> void:
 			d.job = _pick_ore(ores)
 			g.launch_drone(i)
 			clicks += 1
-	for item in ["battery", "chip", "circuit_board", "servo", "solar_panel", "control_unit"]:
+	for item in ["battery", "chip", "circuit_board", "servo", "solar_panel", "control_unit", "copper_wire", "motor", "robot_arm", "satellite", "habitat"]:
 		if g.stats_sold.get(item, 0) > 0:
 			_mark("first sale: " + item)
+
+
+## Only ship to a contract once we hold everything it still needs.
+func _can_fill(c: Dictionary) -> bool:
+	var rem: Dictionary = g.contract_remaining(c)
+	var any := false
+	for item in rem:
+		if rem[item] > 0:
+			any = true
+			if g.inv(item) < rem[item]:
+				return false
+	return any
 
 
 func _pick_ore(ores: Array) -> String:
@@ -152,7 +182,13 @@ func _pick_ore(ores: Array) -> String:
 	for k in ores.size():
 		var j: String = ores[(k + int(t / 600.0)) % ores.size()]
 		var ore: String = j.split(":")[1]
-		var stock: float = g.inv(ore) / (5.0 if ore == "iron_ore" else 4.0 if ore == "nickel_ore" else 6.0)
+		# Stock in "refined units", weighted by how much of each the recipes eat.
+		var stock := 0.0
+		match ore:
+			"iron_ore": stock = g.inv(ore) / 5.0 + g.inv("molten_iron") + g.inv("steel_block") + g.inv("bolt") / 6.0
+			"nickel_ore": stock = (g.inv(ore) / 4.0 + g.inv("nickel_ingot")) * 2.0
+			"silica": stock = g.inv(ore) / 6.0 + g.inv("wafer")
+			"copper_ore": stock = (g.inv(ore) / 5.0 + g.inv("copper_ingot") + g.inv("copper_wire") / 6.0) * 1.5
 		if stock < lowest - 0.5:
 			lowest = stock; best = j
 	return best

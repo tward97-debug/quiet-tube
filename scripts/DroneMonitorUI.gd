@@ -40,6 +40,7 @@ func _drone_row(parent: Control, i: int) -> void:
 	var h := hbox(parent, 10)
 	lbl(h, "D%d" % (i + 1), 24, DIM).custom_minimum_size = Vector2(44, 0)
 	var job := btn(h, "", func() -> void: GameState.cycle_drone_job(i), 190)
+	job.clip_text = true
 	var st := vbox(h, 2)
 	st.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	st.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -57,6 +58,7 @@ func _drone_row(parent: Control, i: int) -> void:
 			return
 		var d: Dictionary = GameState.drones[i]
 		job.text = GameState.job_label(d.job)
+		job.add_theme_font_size_override("font_size", 15 if "\n" in job.text else 22 if job.text.length() <= 13 else 17)
 		job.disabled = not GameState.can_change_job(i)  # locked while out
 		if auto:
 			auto.set_pressed_no_signal(d.auto)
@@ -79,6 +81,10 @@ func _drone_row(parent: Control, i: int) -> void:
 				var ore := String(d.job).split(":")[1]
 				status.text = "DOCKED  +%d %s" % [floori(GameState.cargo_capacity() / GameData.ITEMS[ore].size), short(ore)]
 				action.disabled = false
+			elif String(d.job).begins_with("deliver"):
+				var dl := GameState.plan_deliver_load(String(d.job).split(":")[1])
+				status.text = "DOCKED  nothing to deliver" if dl.is_empty() else "DOCKED  %s for the contract" % _load_text(dl)
+				action.disabled = dl.is_empty()
 			else:
 				var load := GameState.plan_sell_load(d.job)
 				if load.is_empty():
@@ -97,12 +103,19 @@ func _act(i: int) -> void:
 		var r := GameState.collect_drone(i)
 		if r.has("credits"):
 			_msg = "D%d sold %s for %s cr." % [i + 1, _load_text(r.sold), GameState.format_int(roundi(r.credits))]
+		elif r.has("delivered"):
+			_msg = "D%d delivered %s." % [i + 1, _load_text(r.delivered)]
+			if r.get("completed", false):
+				var c: Dictionary = r.contract
+				_msg += "  Contract done: " + (("%s installed!" % GameData.MACHINES[c.machine].name) if String(c.machine) != "" else "+%s cr." % GameState.format_int(int(c.credits)))
+		elif r.has("returned"):
+			_msg = "D%d came back: the contract had closed." % [i + 1]
 		elif r.has("gathered"):
 			_msg = "D%d unloaded %s." % [i + 1, _load_text(r.gathered)]
 		if r.get("duck", false):
 			_msg += "  ...and a small rubber duck? It's on the shelf now."
 	elif GameState.launch_drone(i):
-		_msg = "D%d launched: %s. Back in %s." % [i + 1, GameState.job_label(GameState.drones[i].job),
+		_msg = "D%d launched: %s. Back in %s." % [i + 1, GameState.job_label(GameState.drones[i].job).replace("\n", " "),
 			GameState.format_duration(GameState.flight_time_s())]
 	if _msg_label:
 		_msg_label.text = _msg

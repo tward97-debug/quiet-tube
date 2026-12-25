@@ -39,9 +39,9 @@ extends Node3D
 @export var stringer_yaws: PackedFloat32Array = [22.5, 67.5, 112.5, 157.5, -157.5, -112.5, -67.5, -22.5]
 ## x = yaw, y = radius (m), z = material index.
 @export var cables: PackedVector3Array = [
-	Vector3(-78.0, 0.010, 0), Vector3(-81.0, 0.010, 0), Vector3(-84.0, 0.014, 1),
-	Vector3(-96.0, 0.012, 0), Vector3(-99.0, 0.009, 2),
-	Vector3(135.0, 0.016, 0), Vector3(139.0, 0.010, 1), Vector3(160.0, 0.010, 0),
+	Vector3(122.0, 0.010, 0), Vector3(125.0, 0.010, 0), Vector3(128.0, 0.014, 1),
+	Vector3(135.0, 0.012, 0), Vector3(138.0, 0.009, 2),
+	Vector3(142.0, 0.016, 0), Vector3(145.0, 0.010, 1), Vector3(178.0, 0.010, 0),
 ]
 
 @export_group("Shelf")
@@ -59,16 +59,21 @@ extends Node3D
 @export_group("Placement")
 @export var eye: Node3D
 @export var monitors: Array[Node3D] = []
-@export var monitor_yaws: PackedFloat32Array = [0.0, 48.0, -48.0]
+@export var monitor_yaws: PackedFloat32Array = [0.0, 48.0, -48.0, -87.0]
 ## Screen heights (m), to stand each monitor on the cabinet top.
-@export var monitor_screen_heights: PackedFloat32Array = [0.25, 0.25, 0.25]
-@export var monitor_screen_widths: PackedFloat32Array = [0.4, 0.4, 0.4]
+@export var monitor_screen_heights: PackedFloat32Array = [0.25, 0.25, 0.25, 0.25]
+@export var monitor_screen_widths: PackedFloat32Array = [0.4, 0.4, 0.4, 0.4]
 @export var monitor_wall_inset: float = 0.13
 @export var monitor_lift: float = 0.06
 @export var blink_led: Node3D
 @export var instrument_glow: Node3D
 ## Ornament placed on the wall shelf (the rubber duck).
 @export var shelf_ornament: Node3D
+## Contract machines that sit on the worktop.
+@export var assembler_node: Node3D
+@export var dispenser_node: Node3D
+@export var assembler_yaw: float = 102.0
+@export var dispenser_yaw: float = 160.0
 @export var sun: DirectionalLight3D
 @export var sun_window: int = 0
 ## The beam enters through windows[sun_window] and passes through this point.
@@ -121,6 +126,7 @@ func build() -> void:
 	_place_monitors()
 	_place_lights()
 	_build_shelf()
+	_place_props()
 
 
 # ==========================================================================
@@ -666,6 +672,19 @@ func _build_shelf() -> void:
 		# The duck faces +Z: turn it toward the seat, then a little to one side.
 		var face := Basis.looking_at(-to_eye.normalized(), Vector3.UP).rotated(Vector3.UP, deg_to_rad(25.0))
 		shelf_ornament.global_transform = Transform3D(face.scaled(Vector3.ONE * 1.15), top)
+
+
+## Machines stand on the worktop, turned to face the seat.
+func _place_props() -> void:
+	for pair in [[assembler_node, assembler_yaw, 0.11], [dispenser_node, dispenser_yaw, 0.055]]:
+		var node: Node3D = pair[0]
+		if node == null:
+			continue
+		var yaw: float = pair[1]
+		var half_depth: float = pair[2]
+		var pos := _pt(yaw, inner_radius - 0.03 - half_depth, cabinet_height + 0.002)
+		var to_eye := Vector3(-pos.x, 0.0, -pos.z)
+		node.global_transform = Transform3D(Basis.looking_at(-to_eye.normalized(), Vector3.UP), pos)
 
 
 func _place_lights() -> void:

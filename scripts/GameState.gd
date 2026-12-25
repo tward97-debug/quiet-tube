@@ -15,10 +15,13 @@ signal state_changed          ## Anything changed: UIs refresh.
 signal research_completed(id: String)
 signal offline_progress(report: Dictionary)
 signal duck_found            ## Drone #3 came home with a rubber duck.
+signal contract_completed(c: Dictionary)
+signal machine_unlocked(id: String)
+signal crafted(rid: String, n: int)   ## Any craft, by hand or automation.
 
 const SAVE_PATH := "user://save_data.json"
 const SAVE_TMP_PATH := "user://save_data.json.tmp"
-const SAVE_VERSION := 2
+const SAVE_VERSION := 3
 const MAX_STEP_S := 10.0          ## Simulation resolution for catch-up.
 const MAX_SIM_STEPS := 30000      ## Upper bound on catch-up work for long absences.
 const OFFLINE_REPORT_THRESHOLD_S := 60.0
@@ -45,6 +48,13 @@ var stats_made: Dictionary = {}         ## item id -> int
 var stats_credits_earned: float = 0.0
 var stats_trips: int = 0
 var has_duck: bool = false
+var machines: Dictionary = {}           ## machine id -> true
+var contracts: Array = []               ## open contracts, see _new_contract()
+var story_done: Dictionary = {}         ## story contract id -> true
+var next_contract_id: int = 1
+var next_order_at: float = 0.0
+var stats_orders_done: int = 0
+var stats_smokes: int = 0
 
 var _last_sim_unix: float = 0.0
 var _autosave_timer: float = 0.0
@@ -109,6 +119,7 @@ func _simulate(t0: float, seconds: float) -> void:
 		changed = _step_drones(t_end) or changed
 		changed = _step_automation(h) or changed
 		changed = _step_research(t_end) or changed
+		changed = _step_contracts(t_end) or changed
 		_step_market(h)
 	if changed:
 		state_changed.emit()
@@ -194,7 +205,12 @@ func _add(item: String, qty: int) -> void:
 
 func is_recipe_unlocked(rid: String) -> bool:
 	var r: Dictionary = GameData.RECIPES[rid]
-	return r.research == "" or research_done.has(r.research)
+	return (r.research == "" or research_done.has(r.research)) and recipe_has_machine(rid)
+
+
+func recipe_has_machine(rid: String) -> bool:
+	var m: String = GameData.RECIPES[rid].get("machine", "")
+	return m == "" or machines.has(m)
 
 
 ## How many times the recipe could run right now with current stock.
@@ -237,6 +253,7 @@ func _craft_n(rid: String, n: int) -> int:
 	if r.get("makes_drone", false):
 		for k in n:
 			drones.append(_new_drone())
+	crafted.emit(rid, n)
 	return n
 
 
@@ -324,6 +341,8 @@ func available_jobs() -> Array[String]:
 		if req == "" or research_done.has(req):
 			jobs.append("gather:" + ore)
 	jobs.append("sell:mix")
+	for c in contracts:
+		jobs.append("deliver:" + String(c.id))
 	for item in GameData.ITEMS:
 		var it: Dictionary = GameData.ITEMS[item]
 		if it.sellable and (inv(item) > 0 or stats_made.has(item)):
@@ -335,6 +354,9 @@ func job_label(job: String) -> String:
 	var parts := job.split(":")
 	if parts[0] == "gather":
 		return "MINE " + String(GameData.ITEMS[parts[1]].short).to_upper()
+	if parts[0] == "deliver":
+		var c := get_contract(parts[1])
+		return "DELIVER\n" + (String(c.label) if not c.is_empty() else "(CLOSED)")
 	if parts[1] == "mix":
 		return "SELL GOODS"
 	return "SELL " + String(GameData.ITEMS[parts[1]].short).to_upper()
@@ -450,6 +472,12 @@ func _launch(d: Dictionary, at: float) -> bool:
 		if req != "" and not research_done.has(req):
 			return false
 		load[ore] = floori(cargo_capacity() / GameData.ITEMS[ore].size)
+	elif parts[0] == "deliver":
+		load = plan_deliver_load(parts[1])
+		if load.is_empty():
+			return false
+		for item in load:
+			_add(item, -load[item])
 	else:
 		load = plan_sell_load(d.job)
 		if load.is_empty():
@@ -480,6 +508,10 @@ func _unload(d: Dictionary, index: int) -> Dictionary:
 		for item in d.load:
 			_add(item, d.load[item])
 		result = {"gathered": d.load.duplicate()}
+	elif String(d.job).begins_with("deliver"):
+		result = _deliver(String(d.job).split(":")[1], d.load)
+		if get_contract(String(d.job).split(":")[1]).is_empty():
+			d.job = "gather:iron_ore"   # contract closed: don't keep a dead job
 	else:
 		var earned := 0.0
 		for item in d.load:
@@ -554,6 +586,198 @@ func _sale_value(item: String, qty: int, apply: bool) -> float:
 
 
 # ==========================================================================
+# Contracts
+# ==========================================================================
+func get_contract(cid: String) -> Dictionary:
+	for c in contracts:
+		if String(c.id) == cid:
+			return c
+	return {}
+
+
+## Units of each needed item still missing, minus what drones already carry there.
+func contract_remaining(c: Dictionary) -> Dictionary:
+	var rem := {}
+	for item in c.needs:
+		rem[item] = int(c.needs[item]) - int(c.delivered.get(item, 0))
+	for d in drones:
+		if d.active and String(d.job) == "deliver:" + String(c.id):
+			for item in d.load:
+				if rem.has(item):
+					rem[item] -= int(d.load[item])
+	return rem
+
+
+func plan_deliver_load(cid: String) -> Dictionary:
+	var c := get_contract(cid)
+	if c.is_empty():
+		return {}
+	var cap := cargo_capacity()
+	var load := {}
+	var rem := contract_remaining(c)
+	for item in rem:
+		var size: float = GameData.ITEMS[item].size
+		var n := mini(mini(rem[item], inv(item)), floori(cap / size + 1e-6))
+		if n > 0:
+			load[item] = n
+			cap -= n * size
+	return load
+
+
+func _deliver(cid: String, load: Dictionary) -> Dictionary:
+	var c := get_contract(cid)
+	if c.is_empty():
+		for item in load:          # contract expired while in flight: bring it home
+			_add(item, load[item])
+		return {"returned": load.duplicate()}
+	for item in load:
+		var need: int = int(c.needs.get(item, 0)) - int(c.delivered.get(item, 0))
+		var used := mini(need, int(load[item]))
+		c.delivered[item] = int(c.delivered.get(item, 0)) + used
+		if load[item] > used:
+			_add(item, load[item] - used)
+	var result := {"delivered": load.duplicate(), "contract": c.duplicate(true)}
+	if _contract_done(c):
+		_complete_contract(c)
+		result["completed"] = true
+	return result
+
+
+func _contract_done(c: Dictionary) -> bool:
+	for item in c.needs:
+		if int(c.delivered.get(item, 0)) < int(c.needs[item]):
+			return false
+	return true
+
+
+func _complete_contract(c: Dictionary) -> void:
+	contracts.erase(c)
+	credits += float(c.credits)
+	stats_credits_earned += float(c.credits)
+	if c.story:
+		story_done[c.id] = true
+	else:
+		stats_orders_done += 1
+	if String(c.machine) != "" and not machines.has(c.machine):
+		machines[c.machine] = true
+		machine_unlocked.emit(String(c.machine))
+	contract_completed.emit(c)
+
+
+## Hand a contract to the first docked drone and launch it. Returns the drone or -1.
+func send_drone_to_contract(cid: String) -> int:
+	if plan_deliver_load(cid).is_empty():
+		return -1
+	for i in drones.size():
+		if not drones[i].active:
+			var old: String = drones[i].job
+			drones[i].job = "deliver:" + cid
+			if launch_drone(i):
+				return i
+			drones[i].job = old
+	return -1
+
+
+func has_docked_drone() -> bool:
+	for d in drones:
+		if not d.active:
+			return true
+	return false
+
+
+func contract_time_left(c: Dictionary) -> float:
+	if float(c.deadline) <= 0.0:
+		return -1.0
+	return maxf(0.0, float(c.deadline) - _now())
+
+
+func _step_contracts(t_end: float) -> bool:
+	var changed := false
+	# Story contracts appear when their condition is met.
+	for sc in GameData.STORY_CONTRACTS:
+		if story_done.has(sc.id) or not get_contract(sc.id).is_empty():
+			continue
+		if sc.when_research != "" and not research_done.has(sc.when_research):
+			continue
+		var ok := true
+		for item in sc.when_sold:
+			if stats_sold.get(item, 0) < int(sc.when_sold[item]):
+				ok = false
+		if ok:
+			contracts.append({"id": sc.id, "client": sc.client, "label": sc.label, "text": sc.text,
+				"needs": sc.needs.duplicate(), "delivered": {}, "credits": sc.credits,
+				"machine": sc.machine, "posted": t_end, "deadline": 0.0, "story": true})
+			changed = true
+	# Expire orders.
+	for c in contracts.duplicate():
+		if float(c.deadline) > 0.0 and float(c.deadline) <= t_end:
+			var pay := 0.0
+			for item in c.delivered:
+				pay += int(c.delivered[item]) * float(GameData.ITEMS[item].price) * GameData.ORDER_EXPIRED_PAY
+			credits += pay
+			stats_credits_earned += pay
+			contracts.erase(c)
+			changed = true
+	# New orders, once the player has sold something.
+	if stats_sold.is_empty():
+		return changed
+	if next_order_at <= 0.0:
+		next_order_at = t_end + 600.0
+	while t_end >= next_order_at:
+		var open := 0
+		for c in contracts:
+			if not c.story:
+				open += 1
+		if open < GameData.ORDER_SLOTS:
+			var o := _make_order(next_order_at)
+			if not o.is_empty():
+				contracts.append(o)
+				changed = true
+		next_order_at += GameData.ORDER_INTERVAL_S
+	return changed
+
+
+func _make_order(at: float) -> Dictionary:
+	var pool: Array = []
+	for item in GameData.ITEMS:
+		var it: Dictionary = GameData.ITEMS[item]
+		if not it.sellable or not it.get("finished", true) or not stats_made.has(item):
+			continue
+		var taken := false
+		for c in contracts:
+			if not c.story and c.needs.has(item):
+				taken = true
+		if not taken:
+			pool.append(item)
+	if pool.is_empty():
+		return {}
+	var item: String = pool[randi() % pool.size()]
+	var it: Dictionary = GameData.ITEMS[item]
+	var qty := maxi(1, roundi(float(it.sat) * randf_range(GameData.ORDER_QTY_OF_SAT.x, GameData.ORDER_QTY_OF_SAT.y)))
+	var pay := roundi(qty * float(it.price) * randf_range(GameData.ORDER_PAY_MULT.x, GameData.ORDER_PAY_MULT.y))
+	var hours := randf_range(GameData.ORDER_DEADLINE_H.x, GameData.ORDER_DEADLINE_H.y)
+	var cid := "o%d" % next_contract_id
+	next_contract_id += 1
+	return {"id": cid, "client": GameData.ORDER_CLIENTS[randi() % GameData.ORDER_CLIENTS.size()],
+		"label": "#%d %s" % [next_contract_id - 1, String(it.short).to_upper()],
+		"text": "Need %d %s, quick." % [qty, _plural(String(it.name).to_lower(), qty)],
+		"needs": {item: qty}, "delivered": {}, "credits": pay, "machine": "",
+		"posted": at, "deadline": at + hours * 3600.0, "story": false}
+
+
+static func _plural(noun: String, n: int) -> String:
+	if n == 1 or noun.ends_with("wire"):
+		return noun
+	return noun.left(-1) + "ies" if noun.ends_with("y") else noun + "s"
+
+
+# --------------------------------------------------------------------------
+func smoke() -> void:
+	stats_smokes += 1
+	state_changed.emit()
+
+
+# ==========================================================================
 # Research & tokens
 # ==========================================================================
 func token_price() -> int:
@@ -619,7 +843,8 @@ func research_remaining_s() -> float:
 # ==========================================================================
 func _snapshot() -> Dictionary:
 	return {"credits": credits, "made": stats_made.duplicate(), "trips": stats_trips,
-		"research": research_done.size(), "returned": _docked_returned(), "duck": has_duck}
+		"research": research_done.size(), "returned": _docked_returned(), "duck": has_duck,
+		"orders": stats_orders_done, "machines": machines.keys()}
 
 
 func _docked_returned() -> int:
@@ -644,6 +869,8 @@ func _build_report(before: Dictionary, elapsed: float) -> Dictionary:
 		"research": research_done.size() - before.research,
 		"drones_waiting": _docked_returned(),
 		"duck": has_duck and not before.duck,
+		"orders": stats_orders_done - before.orders,
+		"new_machines": machines.keys().filter(func(m): return not before.machines.has(m)),
 	}
 
 
@@ -666,7 +893,10 @@ func save_game() -> void:
 		"auto_levels": auto_levels, "auto_enabled": auto_enabled, "auto_progress": auto_progress,
 		"demand": demand, "stats_sold": stats_sold, "stats_made": stats_made,
 		"stats_credits_earned": stats_credits_earned, "stats_trips": stats_trips,
-		"has_duck": has_duck,
+		"has_duck": has_duck, "machines": machines, "contracts": contracts,
+		"story_done": story_done, "next_contract_id": next_contract_id,
+		"next_order_at": next_order_at, "stats_orders_done": stats_orders_done,
+		"stats_smokes": stats_smokes,
 	}
 	var f := FileAccess.open(SAVE_TMP_PATH, FileAccess.WRITE)
 	if f == null:
@@ -721,6 +951,17 @@ func load_game() -> void:
 	stats_credits_earned = float(d.get("stats_credits_earned", 0.0))
 	stats_trips = int(d.get("stats_trips", 0))
 	has_duck = bool(d.get("has_duck", false))
+	machines = d.get("machines", {})
+	story_done = d.get("story_done", {})
+	next_contract_id = int(d.get("next_contract_id", 1))
+	next_order_at = float(d.get("next_order_at", 0.0))
+	stats_orders_done = int(d.get("stats_orders_done", 0))
+	stats_smokes = int(d.get("stats_smokes", 0))
+	contracts = []
+	for c in d.get("contracts", []):
+		c.needs = _int_dict(c.needs)
+		c.delivered = _int_dict(c.delivered)
+		contracts.append(c)
 	var saved := float(d.get("last_unix", 0.0))
 	if saved > 0.0 and saved <= _now():
 		_last_sim_unix = saved
@@ -745,6 +986,13 @@ func _new_game() -> void:
 	stats_credits_earned = 0.0
 	stats_trips = 0
 	has_duck = false
+	machines = {}
+	contracts = []
+	story_done = {}
+	next_contract_id = 1
+	next_order_at = 0.0
+	stats_orders_done = 0
+	stats_smokes = 0
 	_last_sim_unix = _now()
 
 
@@ -762,6 +1010,12 @@ func debug_skip_time(seconds: float) -> void:
 			d.start -= seconds
 	if not research_active.is_empty():
 		research_active.start -= seconds
+	for c in contracts:
+		c.posted = float(c.posted) - seconds
+		if float(c.deadline) > 0.0:
+			c.deadline = float(c.deadline) - seconds
+	if next_order_at > 0.0:
+		next_order_at -= seconds
 	_tick()
 
 

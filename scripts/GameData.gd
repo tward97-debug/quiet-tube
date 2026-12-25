@@ -53,6 +53,13 @@ const ITEMS := {
 	"servo":         {"name": "Servo motor",   "short": "Servo",   "size": 0.8,  "price": 70.0,  "sat": 50.0,  "sellable": true},
 	"solar_panel":   {"name": "Solar panel",   "short": "Panel",   "size": 2.0,  "price": 80.0,  "sat": 40.0,  "sellable": true},
 	"control_unit":  {"name": "Control unit",  "short": "Ctrl unit","size": 0.6, "price": 260.0, "sat": 25.0,  "sellable": true},
+	"copper_ore":    {"name": "Copper ore",    "short": "Cu ore",  "size": 0.5,  "price": 0.2,   "sat": 600.0, "sellable": true, "finished": false},
+	"copper_ingot":  {"name": "Copper ingot",  "short": "Cu ingot","size": 0.5,  "price": 4.0,   "sat": 150.0, "sellable": true, "finished": false},
+	"copper_wire":   {"name": "Copper wire",   "short": "Wire",    "size": 0.05, "price": 1.2,   "sat": 600.0, "sellable": true},
+	"motor":         {"name": "Electric motor","short": "Motor",   "size": 0.6,  "price": 90.0,  "sat": 40.0,  "sellable": true},
+	"robot_arm":     {"name": "Robot arm",     "short": "Robot arm","size": 1.5, "price": 900.0, "sat": 15.0,  "sellable": true},
+	"satellite":     {"name": "Satellite",     "short": "Satellite","size": 3.0, "price": 1100.0,"sat": 10.0,  "sellable": true},
+	"habitat":       {"name": "Habitat module","short": "Habitat", "size": 6.0,  "price": 5500.0,"sat": 5.0,   "sellable": true},
 }
 
 ## Gather jobs: which ore a drone brings back, and the research that unlocks it.
@@ -60,6 +67,7 @@ const GATHER_JOBS := {
 	"iron_ore": "",
 	"nickel_ore": "nickel_survey",
 	"silica": "silica_survey",
+	"copper_ore": "copper_survey",
 }
 
 # --------------------------------------------------------------------------
@@ -72,7 +80,14 @@ const GATHER_JOBS := {
 const AUTO_INTERVAL_S := 20.0
 const AUTO_COST_GROWTH := 1.75
 
-const PAGES := ["IRON", "NICKEL", "SILICON", "ASSEMBLY"]
+const PAGES := ["IRON", "NICKEL", "SILICON", "COPPER", "PARTS", "SYSTEMS"]
+
+## Machines are won from contracts and appear in the ship. A recipe with
+## "machine" set can't be used until you own that machine.
+const MACHINES := {
+	"assembler": {"name": "Assembler", "desc": "Builds multi-part components (PARTS and SYSTEMS pages)."},
+	"dispenser": {"name": "Cigarette dispenser", "desc": "Tap it to take a smoke break."},
+}
 
 const RECIPES := {
 	"melt_iron":     {"page": "IRON", "verb": "MELT", "in": {"iron_ore": 5}, "out": {"molten_iron": 1},
@@ -92,15 +107,27 @@ const RECIPES := {
 	"etch_chips":    {"page": "SILICON", "verb": "ETCH", "in": {"wafer": 1}, "out": {"chip": 4},
 		"research": "lithography", "auto_research": "litho_auto", "auto_cost": 1500.0},
 
-	"make_board":    {"page": "ASSEMBLY", "verb": "BUILD", "in": {"chip": 3, "nickel_ingot": 1, "bolt": 4}, "out": {"circuit_board": 1},
+	"make_board":    {"page": "PARTS", "machine": "assembler", "verb": "BUILD", "in": {"chip": 3, "nickel_ingot": 1, "bolt": 4}, "out": {"circuit_board": 1},
 		"research": "circuit_design", "auto_research": "assembler_auto", "auto_cost": 4000.0},
-	"make_servo":    {"page": "ASSEMBLY", "verb": "BUILD", "in": {"steel_block": 1, "battery": 1, "nickel_ingot": 1}, "out": {"servo": 1},
+	"make_servo":    {"page": "PARTS", "machine": "assembler", "verb": "BUILD", "in": {"steel_block": 1, "battery": 1, "nickel_ingot": 1}, "out": {"servo": 1},
 		"research": "servo_design", "auto_research": "assembler_auto", "auto_cost": 4000.0},
-	"make_panel":    {"page": "ASSEMBLY", "verb": "BUILD", "in": {"wafer": 3, "steel_block": 1, "bolt": 6}, "out": {"solar_panel": 1},
+	"make_panel":    {"page": "PARTS", "machine": "assembler", "verb": "BUILD", "in": {"wafer": 3, "steel_block": 1, "bolt": 6}, "out": {"solar_panel": 1},
 		"research": "photovoltaics", "auto_research": "assembler_auto", "auto_cost": 4000.0},
-	"make_control":  {"page": "ASSEMBLY", "verb": "BUILD", "in": {"circuit_board": 1, "battery": 2, "bolt": 6}, "out": {"control_unit": 1},
+	"make_control":  {"page": "SYSTEMS", "machine": "assembler", "verb": "BUILD", "in": {"circuit_board": 1, "battery": 2, "bolt": 6}, "out": {"control_unit": 1},
 		"research": "control_systems", "auto_research": "assembler_auto", "auto_cost": 12000.0},
-	"make_drone":    {"page": "ASSEMBLY", "verb": "BUILD", "in": {"servo": 2, "control_unit": 1, "solar_panel": 1, "steel_block": 4}, "out": {},
+	"smelt_copper":  {"page": "COPPER", "verb": "SMELT", "in": {"copper_ore": 5}, "out": {"copper_ingot": 1},
+		"research": "copper_survey", "auto_research": "furnace_auto", "auto_cost": 1500.0},
+	"draw_wire":     {"page": "COPPER", "verb": "DRAW", "in": {"copper_ingot": 1}, "out": {"copper_wire": 6},
+		"research": "copper_survey", "auto_research": "mill_auto", "auto_cost": 2000.0},
+	"make_motor":    {"page": "PARTS", "machine": "assembler", "verb": "BUILD", "in": {"copper_wire": 6, "steel_block": 1, "nickel_ingot": 1}, "out": {"motor": 1},
+		"research": "motor_design", "auto_research": "assembler_auto", "auto_cost": 8000.0},
+	"make_arm":      {"page": "SYSTEMS", "machine": "assembler", "verb": "BUILD", "in": {"servo": 2, "motor": 1, "control_unit": 1, "bolt": 4}, "out": {"robot_arm": 1},
+		"research": "robotics", "auto_research": "assembler_auto", "auto_cost": 30000.0},
+	"make_satellite":{"page": "SYSTEMS", "machine": "assembler", "verb": "BUILD", "in": {"solar_panel": 2, "control_unit": 1, "battery": 2, "copper_wire": 8}, "out": {"satellite": 1},
+		"research": "satellites", "auto_research": "assembler_auto", "auto_cost": 30000.0},
+	"make_habitat":  {"page": "SYSTEMS", "machine": "assembler", "verb": "BUILD", "in": {"robot_arm": 2, "solar_panel": 4, "control_unit": 2, "copper_wire": 20, "steel_block": 6}, "out": {"habitat": 1},
+		"research": "habitats", "auto_research": "assembler_auto", "auto_cost": 90000.0},
+	"make_drone":    {"page": "SYSTEMS", "machine": "assembler", "verb": "BUILD", "in": {"servo": 2, "control_unit": 1, "solar_panel": 1, "steel_block": 4}, "out": {},
 		"research": "drone_fab", "auto_research": "", "auto_cost": 0.0, "makes_drone": true},
 }
 
@@ -108,7 +135,7 @@ const RECIPES := {
 # Research: bought with AI compute tokens, then runs in real time.
 # --------------------------------------------------------------------------
 const TOKEN_BASE_PRICE := 20.0
-const TOKEN_PRICE_GROWTH := 1.005          ## Each token bought makes the next 0.5% dearer.
+const TOKEN_PRICE_GROWTH := 1.003          ## Each token bought makes the next 0.3% dearer.
 
 const RESEARCH := {
 	"nickel_survey":   {"name": "Nickel Prospecting", "desc": "Drones can mine nickel. Refine it into ingots.",
@@ -143,9 +170,44 @@ const RESEARCH := {
 		"tokens": 70, "minutes": 300, "req": ["silica_survey"]},
 	"control_systems": {"name": "Control Systems", "desc": "Build control units: board + 2 batteries + bolts.",
 		"tokens": 150, "minutes": 600, "req": ["circuit_design"]},
+	"copper_survey":   {"name": "Copper Prospecting", "desc": "Drones can mine copper. Smelt it and draw wire.",
+		"tokens": 30, "minutes": 150, "req": ["battery_chem"]},
+	"motor_design":    {"name": "Motor Design", "desc": "Build electric motors: wire + steel + nickel.",
+		"tokens": 80, "minutes": 300, "req": ["copper_survey", "mill_auto"]},
+	"robotics":        {"name": "Robotics", "desc": "Build robot arms: 2 servos + motor + control unit.",
+		"tokens": 220, "minutes": 720, "req": ["servo_design", "motor_design", "control_systems"]},
+	"satellites":      {"name": "Satellite Bus", "desc": "Build satellites: panels + control unit + batteries + wire.",
+		"tokens": 240, "minutes": 720, "req": ["photovoltaics", "control_systems"]},
+	"habitats":        {"name": "Habitat Engineering", "desc": "Build habitat modules. Someday: a bigger ship.",
+		"tokens": 350, "minutes": 1440, "req": ["robotics", "satellites"]},
 	"drone_fab":       {"name": "Drone Fabrication", "desc": "Build your own drones from parts.",
 		"tokens": 250, "minutes": 1080, "req": ["control_systems", "servo_design", "photovoltaics"]},
 }
+
+# --------------------------------------------------------------------------
+# Contracts (COMMS monitor). Drones deliver them with DELIVER jobs.
+# Story contracts appear once their condition is met and reward a machine.
+# Orders are generated over time: a pile of one finished good for a premium,
+# with a deadline. An expired order pays half price for what was delivered.
+# --------------------------------------------------------------------------
+const STORY_CONTRACTS := [
+	{"id": "dispenser", "client": "Freighter captain Oduya", "label": "SMOKES DEAL",
+		"text": "Out of bolts. I've got a cigarette machine I'm sick of looking at. Trade?",
+		"needs": {"bolt": 60}, "credits": 0, "machine": "dispenser",
+		"when_sold": {"bolt": 20}, "when_research": ""},
+	{"id": "assembler", "client": "Kessler Salvage Co-op", "label": "ASSEMBLER DEAL",
+		"text": "Spare assembler, barely used. Send batteries and bolts and it's yours.",
+		"needs": {"battery": 30, "bolt": 200}, "credits": 0, "machine": "assembler",
+		"when_sold": {}, "when_research": "battery_chem"},
+]
+const ORDER_SLOTS := 3                    ## Open generated orders at most.
+const ORDER_INTERVAL_S := 5400.0          ## A new order arrives every 90 min (if a slot is free).
+const ORDER_DEADLINE_H := Vector2(6.0, 16.0)
+const ORDER_PAY_MULT := Vector2(1.8, 2.6) ## x base price, and no market slump.
+const ORDER_QTY_OF_SAT := Vector2(0.2, 0.4)
+const ORDER_EXPIRED_PAY := 0.5
+const ORDER_CLIENTS := ["Mining outpost K-4", "Belt hauler Mirabel", "Relay station Tamsin",
+	"The ice monks", "Survey crew 9", "Free trader Okonkwo", "Habitat Lyra", "Dock foreman Vasquez"]
 
 ## Inventory you start a new game with, so the first craft can happen at once.
 const STARTING_INVENTORY := {"iron_ore": 40}

@@ -19,8 +19,12 @@ GameState (autoload)              ── all state; wall-clock simulation (live 
    ├── DroneMonitorUI.gd  centre monitor  DRONE BAY: job per drone, launch/collect, auto, cargo, buy drone
    ├── FabricatorUI.gd    left monitor    FABRICATOR: one button per crafting step, automation
    ├── ResearchUI.gd      right monitor   AI CORE: buy tokens, start research, progress
+   ├── ContractsUI.gd     far right       COMMS: story deals (win machines) and timed orders
    │      (all extend MonitorUI.gd: controls built in code, rebuilt only when the layout changes)
-   └── Cabin.gd           HUD back button, "while you were away" report, LED blink
+   └── Cabin.gd           HUD, away report, LED blink, duck, machines appearing, smoke break
+
+Ship props: Assembler.gd (robot arm welds on every PARTS/SYSTEMS craft), CigDispenser.gd
+(tap it), SmokeBreak.gd (first-person cigarette under the camera), MeshKit.gd (rounded boxes).
 
 SeatedCamera.gd ── touch look + tap ray-cast (layer 2) → tween to Monitor.FocusPoint
                └─ while focused: mouse events → ray-cast → CabinMonitor.forward_input() → SubViewport.push_input()
@@ -37,14 +41,21 @@ CabinBuilder.gd (@tool) ── generates cabinet, ribs, stringers, cables, windo
 3. **Sell.** Give a drone a SELL job (SELL GOODS = finished goods, best value per cargo unit
    first; or one specific item). Every sale lowers that item's demand (floor 25%),
    which recovers over ~2 h. That stops the "just spam one item" strategy.
-4. **Spend.** Drones (each gated by a sales milestone: 150 bolts, 40 batteries, 1500 chips,
+4. **Contracts (COMMS).** Story deals trade goods for machines that appear in the ship:
+   60 bolts get Captain Oduya's **cigarette dispenser** (tap it for a smoke break);
+   30 batteries + 200 bolts get Kessler's **Assembler**, which unlocks the PARTS and
+   SYSTEMS pages. Timed orders pay 1.8-2.6x base price for a pile of one item and don't
+   hurt market demand. Drones carry deliveries (DELIVER job, or SEND DRONE on COMMS).
+5. **Spend.** Drones (each gated by a sales milestone: 150 bolts, 40 batteries, 1500 chips,
    40 boards), cargo upgrades, per-recipe automation (1 op / 20 s per level), and tokens.
-5. **Research.** Tokens start one project at a time; it runs in real time, offline too.
+6. **Research.** Tokens start one project at a time; it runs in real time, offline too.
 
-Items: bolts · batteries (Ni ingot + bolts) · chips (wafer) · circuit boards
+Items: bolts · batteries (Ni ingot + bolts) · chips (wafer) · copper wire · circuit boards
 (chips + Ni + bolts) · servos (steel + battery + Ni) · solar panels (wafers + steel + bolts)
-· control units (board + 2 batteries + bolts) · Drone Fabrication (2 servos + control unit
-+ panel + 4 steel = a new drone, up to 8).
+· motors (wire + steel + Ni) · control units (board + 2 batteries + bolts) · robot arms
+(2 servos + motor + control unit) · satellites (2 panels + control unit + 2 batteries + wire)
+· habitat modules (2 robot arms + 4 panels + 2 control units + wire + steel) · Drone
+Fabrication (2 servos + control unit + panel + 4 steel = a new drone, up to 8).
 
 ## Balancing
 
@@ -55,14 +66,15 @@ the real GameState with a "checks in every 20 min while awake" player:
 godot --headless --path . -s tests/balance_sim.gd
 ```
 
-Current pacing (no BOOST taps): drone #2 about 6 h in, batteries on day 1, chips on day 2,
-circuit boards around day 6, Drone Fabrication around day 9.
+Current pacing (no BOOST taps): dispenser and drone #2 on day 1, Assembler on day 2,
+circuit boards and motors around day 5, control units around day 7, robotics around day 8,
+Habitat Engineering around day 20.
 
 Easter egg: drone #3's first trip home brings back a rubber duck for the wall shelf.
 
 ## Saves
 
-`user://save_data.json` (written via a temp file and rename). Version 2; older saves start
+`user://save_data.json` (written via a temp file and rename). Version 3; older saves start
 a new game. Offline time is simulated in 10 s steps (capped at 30k steps).
 
 Screenshots: `docs/economy_v2/overview.png`. The old gravity-escape version is kept in

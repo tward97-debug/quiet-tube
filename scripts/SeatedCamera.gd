@@ -294,9 +294,12 @@ func _aim_seated_at(world_point: Vector3) -> void:
 # Helpers
 # ==========================================================================
 func _try_focus_at(screen_pos: Vector2) -> void:
-	var monitor := _monitor_from_hit(_raycast(screen_pos))
+	var hit := _raycast(screen_pos)
+	var monitor := _monitor_from_hit(hit)
 	if monitor:
 		focus_monitor(monitor)
+	elif not hit.is_empty() and hit.collider.has_method("interact"):
+		hit.collider.interact()  # e.g. the cigarette dispenser
 
 
 func _raycast(screen_pos: Vector2) -> Dictionary:
