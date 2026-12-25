@@ -23,7 +23,7 @@ GameState (autoload)              ── all state; wall-clock simulation (live 
    │      (all extend MonitorUI.gd: controls built in code, rebuilt only when the layout changes)
    └── Cabin.gd           HUD, away report, LED blink, duck, machines appearing, smoke break
 
-Ship props: Assembler.gd (robot arm welds on every PARTS/SYSTEMS craft), CigDispenser.gd
+Ship props: TrophyShelf.gd (rare finds on two wall shelves), Assembler.gd (robot arm welds on every PARTS/SYSTEMS craft), CigDispenser.gd
 (tap it), SmokeBreak.gd (first-person cigarette under the camera), MeshKit.gd (rounded boxes).
 
 SeatedCamera.gd ── touch look + tap ray-cast (layer 2) → tween to Monitor.FocusPoint
@@ -41,14 +41,21 @@ CabinBuilder.gd (@tool) ── generates cabinet, ribs, stringers, cables, windo
 3. **Sell.** Give a drone a SELL job (SELL GOODS = finished goods, best value per cargo unit
    first; or one specific item). Every sale lowers that item's demand (floor 25%),
    which recovers over ~2 h. That stops the "just spam one item" strategy.
-4. **Contracts (COMMS).** Story deals trade goods for machines that appear in the ship:
+4. **Drones.** MINE jobs pick a destination: Near Belt (iron), Nickel Reef, Silica Flats,
+   Copper Rock (far, bigger loads) and the Deep Belt (Deep Survey research: double-length
+   trips, mixed ore, more wear, best odds of a rare find). Every trip wears a drone down;
+   at 0% it is 30% slower and carries 30% less. Tap D1, D2... for that drone's page:
+   repair with bolts (150 for a full repair, works while out) and buy its own cargo pod,
+   engine and armour levels (5 each). Maintenance Routines research makes auto drones
+   repair themselves. Seven rare finds turn up on gather trips and go on the wall shelves.
+5. **Contracts (COMMS).** Story deals trade goods for machines that appear in the ship:
    60 bolts get Captain Oduya's **cigarette dispenser** (tap it for a smoke break);
    30 batteries + 200 bolts get Kessler's **Assembler**, which unlocks the PARTS and
    SYSTEMS pages. Timed orders pay 1.8-2.6x base price for a pile of one item and don't
    hurt market demand. Drones carry deliveries (DELIVER job, or SEND DRONE on COMMS).
-5. **Spend.** Drones (each gated by a sales milestone: 150 bolts, 40 batteries, 1500 chips,
+6. **Spend.** Drones (each gated by a sales milestone: 150 bolts, 40 batteries, 1500 chips,
    40 boards), cargo upgrades, per-recipe automation (1 op / 20 s per level), and tokens.
-6. **Research.** Tokens start one project at a time; it runs in real time, offline too.
+7. **Research.** Tokens start one project at a time; it runs in real time, offline too.
 
 Items: bolts · batteries (Ni ingot + bolts) · chips (wafer) · copper wire · circuit boards
 (chips + Ni + bolts) · servos (steel + battery + Ni) · solar panels (wafers + steel + bolts)

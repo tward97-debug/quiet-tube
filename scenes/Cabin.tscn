@@ -1,5 +1,6 @@
 [gd_scene format=3]
 
+[ext_resource type="Script" path="res://scripts/TrophyShelf.gd" id="15_trophy"]
 [ext_resource type="Script" path="res://scripts/Cabin.gd" id="1_cabin"]
 [ext_resource type="Shader" path="res://shaders/Starfield.gdshader" id="2_sky"]
 [ext_resource type="Script" path="res://scripts/CabinBuilder.gd" id="3_builder"]
@@ -234,7 +235,7 @@ material = SubResource("hull_mat")
 ; ---------------------------------------------------------------- cabinet + structure
 ; Generates the wraparound floor cabinet, ribs, stringers, cables, windows,
 ; and places the monitors / LEDs / sun from its parameters.
-[node name="CabinBuilder" type="Node3D" parent="." node_paths=PackedStringArray("hull", "eye", "monitors", "blink_led", "instrument_glow", "sun", "shelf_ornament", "assembler_node", "dispenser_node")]
+[node name="CabinBuilder" type="Node3D" parent="." node_paths=PackedStringArray("hull", "eye", "monitors", "blink_led", "instrument_glow", "sun", "shelf_ornament", "assembler_node", "dispenser_node", "trophy_node")]
 script = ExtResource("3_builder")
 hull = NodePath("../Hull")
 eye = NodePath("../Head")
@@ -243,6 +244,7 @@ blink_led = NodePath("../Console/BlinkLed")
 instrument_glow = NodePath("../Console/InstrumentGlow")
 sun = NodePath("../Sun")
 shelf_ornament = NodePath("../RubberDuck")
+trophy_node = NodePath("../Trophies")
 assembler_node = NodePath("../Assembler")
 dispenser_node = NodePath("../CigDispenser")
 cabinet_material = SubResource("console_mat")
@@ -556,3 +558,6 @@ grow_vertical = 0
 theme = ExtResource("8_theme")
 text = "Drag to look around   |   Tap a monitor to use it"
 horizontal_alignment = 1
+
+[node name="Trophies" type="Node3D" parent="."]
+script = ExtResource("15_trophy")

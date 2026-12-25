@@ -62,12 +62,53 @@ const ITEMS := {
 	"habitat":       {"name": "Habitat module","short": "Habitat", "size": 6.0,  "price": 5500.0,"sat": 5.0,   "sellable": true},
 }
 
-## Gather jobs: which ore a drone brings back, and the research that unlocks it.
-const GATHER_JOBS := {
-	"iron_ore": "",
-	"nickel_ore": "nickel_survey",
-	"silica": "silica_survey",
-	"copper_ore": "copper_survey",
+# --------------------------------------------------------------------------
+# Destinations: where a MINE job flies. time = trip-length multiplier,
+# yield = cargo multiplier, wear = condition lost per trip, find = chance of a
+# rare find per trip. Deep Belt brings a mix of whatever ores you've unlocked.
+# --------------------------------------------------------------------------
+const DESTINATIONS := {
+	"near_belt":    {"name": "Near Belt", "short": "NEAR BELT", "ores": {"iron_ore": 1.0},
+		"time": 1.0, "yield": 1.0, "wear": 0.003, "find": 0.0001, "research": ""},
+	"nickel_reef":  {"name": "Nickel Reef", "short": "NICKEL REEF", "ores": {"nickel_ore": 1.0},
+		"time": 1.0, "yield": 1.0, "wear": 0.004, "find": 0.0001, "research": "nickel_survey"},
+	"silica_flats": {"name": "Silica Flats", "short": "SILICA FLATS", "ores": {"silica": 1.0},
+		"time": 1.2, "yield": 1.15, "wear": 0.004, "find": 0.00012, "research": "silica_survey"},
+	"copper_rock":  {"name": "Copper Rock", "short": "COPPER ROCK", "ores": {"copper_ore": 1.0},
+		"time": 1.5, "yield": 1.35, "wear": 0.006, "find": 0.00015, "research": "copper_survey"},
+	"deep_belt":    {"name": "Deep Belt", "short": "DEEP BELT",
+		"ores": {"iron_ore": 0.35, "nickel_ore": 0.25, "silica": 0.2, "copper_ore": 0.2},
+		"time": 2.0, "yield": 1.8, "wear": 0.015, "find": 0.002, "research": "deep_survey"},
+}
+const ORE_HOME := {"iron_ore": "near_belt", "nickel_ore": "nickel_reef", "silica": "silica_flats", "copper_ore": "copper_rock"}
+const SELL_WEAR := 0.003                  ## Condition lost on a sell / delivery trip.
+const WEAR_TIME_PENALTY := 0.3            ## At 0% condition trips take 30% longer ...
+const WEAR_CARGO_PENALTY := 0.3           ## ... and carry 30% less. Drones never break.
+const REPAIR_BOLTS_PER_PCT := 1.5         ## Full repair from 0%: 150 bolts.
+
+## Per-drone upgrades. Level n+1 costs credits * growth^n plus items * (n+1).
+const DRONE_MODS := {
+	"pod":    {"name": "Cargo pod", "per_level": "+20% cargo", "max": 5,
+		"items": {"steel_block": 4}, "credits": 150.0, "growth": 2.5, "research": ""},
+	"engine": {"name": "Engine", "per_level": "-8% trip time", "max": 5,
+		"items": {"battery": 3}, "credits": 250.0, "growth": 2.5, "research": "battery_chem"},
+	"armor":  {"name": "Armour", "per_level": "-15% wear", "max": 5,
+		"items": {"steel_block": 3, "bolt": 20}, "credits": 120.0, "growth": 2.5, "research": ""},
+}
+const POD_CARGO_PER_LEVEL := 0.2
+const ENGINE_TIME_PER_LEVEL := 0.08
+const ARMOR_WEAR_PER_LEVEL := 0.15
+
+## Rare finds: one of each, brought home by gather trips (mostly the Deep Belt).
+## They go on the wall shelves. (The rubber duck is separate: drone #3's gift.)
+const COLLECTABLES := {
+	"meteorite": {"name": "Iron meteorite", "text": "Pitted, heavy and still cold. Older than the Sun, probably."},
+	"probe":     {"name": "Old survey probe", "text": "Dead for a century. The gold foil is still shiny."},
+	"blue_duck": {"name": "Blue rubber duck", "text": "Another duck. Out here. Blue, this time."},
+	"geode":     {"name": "Crystal geode", "text": "Cracked open, it's full of violet crystals."},
+	"astronaut": {"name": "Little astronaut", "text": "A plastic astronaut figurine. Somebody's lost mascot."},
+	"bottle":    {"name": "Message in a bottle", "text": "The note inside just says: KEEP GOING."},
+	"dice":      {"name": "Lucky dice", "text": "A pair of red dice. They always seem to land on six."},
 }
 
 # --------------------------------------------------------------------------
@@ -180,6 +221,10 @@ const RESEARCH := {
 		"tokens": 240, "minutes": 720, "req": ["photovoltaics", "control_systems"]},
 	"habitats":        {"name": "Habitat Engineering", "desc": "Build habitat modules. Someday: a bigger ship.",
 		"tokens": 350, "minutes": 1440, "req": ["robotics", "satellites"]},
+	"deep_survey":     {"name": "Deep Survey", "desc": "Fly to the Deep Belt: long trips, mixed ore, rare finds.",
+		"tokens": 40, "minutes": 240, "req": ["silica_survey"]},
+	"maintenance":     {"name": "Maintenance Routines", "desc": "Auto drones repair themselves from stock when they dock below 75%.",
+		"tokens": 50, "minutes": 300, "req": ["flight_scheduler", "caster_auto"]},
 	"drone_fab":       {"name": "Drone Fabrication", "desc": "Build your own drones from parts.",
 		"tokens": 250, "minutes": 1080, "req": ["control_systems", "servo_design", "photovoltaics"]},
 }

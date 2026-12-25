@@ -38,6 +38,7 @@ func _ready() -> void:
 
 	duck.visible = GameState.has_duck
 	GameState.duck_found.connect(_on_duck_found)
+	GameState.trophy_found.connect(_on_trophy_found)
 
 	assembler.visible = GameState.machines.has("assembler")
 	dispenser.set_owned(GameState.machines.has("dispenser"))
@@ -99,6 +100,12 @@ func _on_duck_found() -> void:
 	_show_text("Drone 3 came home with... a small rubber duck.\nIt's on the shelf now.")
 
 
+func _on_trophy_found(id: String) -> void:
+	var c: Dictionary = GameData.COLLECTABLES[id]
+	_show_text("RARE FIND: %s\n%s\n(%d of %d on the shelves)" % [String(c.name).to_upper(), c.text,
+		GameState.trophies.size(), GameData.COLLECTABLES.size()])
+
+
 func _show_report(r: Dictionary) -> void:
 	var lines: PackedStringArray = []
 	lines.append("AWAY FOR %s" % GameState.format_duration(r.elapsed_s))
@@ -115,6 +122,8 @@ func _show_report(r: Dictionary) -> void:
 		lines.append("AI core finished %d project%s" % [r.research, "" if r.research == 1 else "s"])
 	if r.get("duck", false):
 		lines.append("Drone 3 brought back... a rubber duck? It's on the shelf.")
+	for t in r.get("trophies", []):
+		lines.append("Rare find: %s. It's on the shelf." % GameData.COLLECTABLES[t].name)
 	if r.drones_waiting > 0:
 		lines.append("%d drone%s waiting in the bay" % [r.drones_waiting, "" if r.drones_waiting == 1 else "s"])
 	_show_text("\n".join(lines))

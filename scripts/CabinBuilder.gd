@@ -69,6 +69,9 @@ extends Node3D
 @export var instrument_glow: Node3D
 ## Ornament placed on the wall shelf (the rubber duck).
 @export var shelf_ornament: Node3D
+## Rare-find shelves: (yaw, height, width) each, filled left to right.
+@export var trophy_shelves: PackedVector3Array = [Vector3(36.0, 1.06, 0.3), Vector3(-45.0, 1.06, 0.3)]
+@export var trophy_node: Node3D
 ## Contract machines that sit on the worktop.
 @export var assembler_node: Node3D
 @export var dispenser_node: Node3D
@@ -643,35 +646,57 @@ func _rounded_bezel(w: float, h: float, r: float, depth: float) -> ArrayMesh:
 ## A flat pill-shaped shelf (a squashed capsule, so no sharp edges) on two
 ## pebble brackets, just above a rib.
 func _build_shelf() -> void:
+	var sh := _make_shelf(shelf_yaw, shelf_height, shelf_width, "Shelf")
+	if shelf_ornament:
+		var top: Vector3 = sh.top + sh.radial * 0.008
+		# The duck faces +Z: turn it toward the seat, then a little to one side.
+		var face := _face_eye(top).rotated(Vector3.UP, deg_to_rad(25.0))
+		shelf_ornament.global_transform = Transform3D(face.scaled(Vector3.ONE * 1.15), top)
+	# Trophy shelves: slots spread along each shelf, models facing the seat.
+	var slots: Array = []
+	for k in trophy_shelves.size():
+		var t := trophy_shelves[k]
+		var ts := _make_shelf(t.x, t.y, t.z, "TrophyShelf%d" % k)
+		var count := 4 if k == 0 else 3
+		for j in count:
+			var off := (j - (count - 1) * 0.5) * t.z / (count + 0.3)
+			var p: Vector3 = ts.top + ts.tangent * off + ts.radial * 0.006
+			slots.append(Transform3D(_face_eye(p), p))
+	if trophy_node and trophy_node.has_method("place"):
+		trophy_node.place(slots)
+
+
+func _face_eye(p: Vector3) -> Basis:
+	var to_eye := Vector3.BACK
+	if eye:
+		to_eye = eye.global_position - p
+	to_eye.y = 0.0
+	return Basis.looking_at(-to_eye.normalized(), Vector3.UP)
+
+
+## Builds one pill-shaped shelf; returns {top, radial, tangent}.
+func _make_shelf(yaw: float, height: float, width: float, node_name: String) -> Dictionary:
 	var wall_r := inner_radius - rib_depth - 0.004
 	var r := wall_r - shelf_depth * 0.5
-	var radial := -_dir(shelf_yaw)          # points from wall toward the centre
-	var tangent := _dir(shelf_yaw - 90.0)
+	var radial := -_dir(yaw)          # points from wall toward the centre
+	var tangent := _dir(yaw - 90.0)
 	var thick := 0.014
 	var cap := CapsuleMesh.new()
 	cap.radius = shelf_depth * 0.5
-	cap.height = shelf_width
+	cap.height = width
 	cap.radial_segments = 24
 	cap.rings = 6
 	# Capsule axis (local Y) runs along the wall; squash local Z into the thickness.
 	var basis := Basis(radial, tangent, Vector3.UP * (thick / shelf_depth))
-	var centre := _pt(shelf_yaw, r, shelf_height)
-	_add_mesh(cap, Transform3D(basis, centre), handle_material, "Shelf")
+	var centre := _pt(yaw, r, height)
+	_add_mesh(cap, Transform3D(basis, centre), handle_material, node_name)
 	for side in [-1.0, 1.0]:
 		var b := SphereMesh.new()
 		b.radius = 0.016
 		b.height = 0.05
-		var pos: Vector3 = _pt(shelf_yaw, wall_r - 0.012, shelf_height - 0.02) + tangent * side * shelf_width * 0.3
-		_add_mesh(b, Transform3D(Basis.IDENTITY, pos), handle_material, "ShelfBracket")
-	if shelf_ornament:
-		var top := centre + Vector3(0, thick * 0.5 - 0.001, 0) + radial * 0.008
-		var to_eye := Vector3.BACK
-		if eye:
-			to_eye = eye.global_position - top
-		to_eye.y = 0.0
-		# The duck faces +Z: turn it toward the seat, then a little to one side.
-		var face := Basis.looking_at(-to_eye.normalized(), Vector3.UP).rotated(Vector3.UP, deg_to_rad(25.0))
-		shelf_ornament.global_transform = Transform3D(face.scaled(Vector3.ONE * 1.15), top)
+		var pos: Vector3 = _pt(yaw, wall_r - 0.012, height - 0.02) + tangent * side * width * 0.3
+		_add_mesh(b, Transform3D(Basis.IDENTITY, pos), handle_material, node_name + "Bracket")
+	return {"top": centre + Vector3(0, thick * 0.5 - 0.001, 0), "radial": radial, "tangent": tangent}
 
 
 ## Machines stand on the worktop, turned to face the seat.

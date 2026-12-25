@@ -10,7 +10,7 @@ const DAYS := 24
 const CHECKIN_MIN := 20.0
 const AWAKE_H := 14.0
 const RESEARCH_ORDER := ["nickel_survey", "short_hops", "furnace_auto", "battery_chem", "caster_auto", "flight_scheduler",
-	"mill_auto", "silica_survey", "lithography", "assembler_auto", "ion_engines", "photovoltaics",
+	"mill_auto", "silica_survey", "maintenance", "lithography", "deep_survey", "assembler_auto", "ion_engines", "photovoltaics",
 	"litho_auto", "servo_design", "copper_survey", "circuit_design", "motor_design", "control_systems",
 	"satellites", "robotics", "drone_fab", "habitats"]
 
@@ -24,6 +24,8 @@ var clicks := 0
 var orders_done := 0
 var log_lines: Array[String] = []
 var seen := {}
+var repairs := 0
+var mods := 0
 
 
 func _initialize() -> void:
@@ -32,6 +34,7 @@ func _initialize() -> void:
 	g.research_completed.connect(func(id): _mark("research: " + GameData.RESEARCH[id].name))
 	g.machine_unlocked.connect(func(id): _mark("MACHINE: " + id))
 	g.contract_completed.connect(func(c): if not c.story: orders_done += 1)
+	g.trophy_found.connect(func(id): _mark("RARE FIND %d/7: %s" % [g.trophies.size(), id]))
 	var day_s := 86400.0
 	while t < DAYS * day_s:
 		var day_t := fmod(t, day_s)
@@ -50,6 +53,10 @@ func _initialize() -> void:
 	for l in log_lines:
 		print(l)
 	print("total button presses: ", clicks, "   orders completed: ", orders_done)
+	var conds := []
+	for d in g.drones:
+		conds.append("%d%% p%d e%d a%d" % [roundi(d.cond * 100), d.pod, d.engine, d.armor])
+	print("drones: ", conds, "   repairs: ", repairs, "   mods bought: ", mods)
 	quit()
 
 
@@ -73,6 +80,11 @@ func _checkin() -> void:
 	for i in g.drones.size():
 		if g.is_drone_back(i):
 			g.collect_drone(i)
+			clicks += 1
+	# 1b. Repair anything docked below 70%.
+	for i in g.drones.size():
+		if g.drones[i].cond < 0.7 and g.repair_drone(i) > 0.0:
+			repairs += 1
 			clicks += 1
 	# 2. Craft: refine raw ore first, then build top-down so the most valuable
 	#    recipes get first pick of the parts (twice, so outputs feed onward).
@@ -111,8 +123,17 @@ func _checkin() -> void:
 				best = rid; best_cost = g.get_auto_cost(rid)
 		if g.cargo_upgrade_cost() < best_cost and g.cargo_level < 12:
 			best = "cargo"; best_cost = g.cargo_upgrade_cost()
+		for i in g.drones.size():
+			for mod in ["pod", "engine", "armor"]:
+				if g.machines.has("assembler") and g.can_buy_mod(i, mod) and g.mod_cost(i, mod).credits * 1.5 < best_cost:
+					best = "mod:%d:%s" % [i, mod]; best_cost = g.mod_cost(i, mod).credits
 		if best != "" and best_cost <= spare:
-			if best == "cargo":
+			if best.begins_with("mod:"):
+				var parts := best.split(":")
+				g.buy_mod(int(parts[1]), parts[2])
+				mods += 1
+				_mark("first drone upgrade: " + parts[2])
+			elif best == "cargo":
 				g.upgrade_cargo()
 				_mark("cargo L%d" % g.cargo_level)
 			else:
@@ -181,7 +202,10 @@ func _pick_ore(ores: Array) -> String:
 	var lowest := 1e9
 	for k in ores.size():
 		var j: String = ores[(k + int(t / 600.0)) % ores.size()]
-		var ore: String = j.split(":")[1]
+		var dest_ores: Dictionary = GameData.DESTINATIONS[j.split(":")[1]].ores
+		if dest_ores.size() != 1:
+			continue
+		var ore: String = dest_ores.keys()[0]
 		# Stock in "refined units", weighted by how much of each the recipes eat.
 		var stock := 0.0
 		match ore:

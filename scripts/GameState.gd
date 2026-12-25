@@ -18,6 +18,7 @@ signal duck_found            ## Drone #3 came home with a rubber duck.
 signal contract_completed(c: Dictionary)
 signal machine_unlocked(id: String)
 signal crafted(rid: String, n: int)   ## Any craft, by hand or automation.
+signal trophy_found(id: String)       ## A drone brought home a rare find.
 
 const SAVE_PATH := "user://save_data.json"
 const SAVE_TMP_PATH := "user://save_data.json.tmp"
@@ -55,6 +56,7 @@ var next_contract_id: int = 1
 var next_order_at: float = 0.0
 var stats_orders_done: int = 0
 var stats_smokes: int = 0
+var trophies: Dictionary = {}           ## collectable id -> true
 
 var _last_sim_unix: float = 0.0
 var _autosave_timer: float = 0.0
@@ -298,24 +300,153 @@ func auto_rate_per_min(rid: String) -> float:
 # Drones
 # ==========================================================================
 func _new_drone() -> Dictionary:
-	return {"job": "gather:iron_ore", "active": false, "returned": false,
-		"start": 0.0, "duration": 0.0, "load": {}, "auto": false}
+	return {"job": "gather:near_belt", "active": false, "returned": false,
+		"start": 0.0, "duration": 0.0, "load": {}, "auto": false,
+		"cond": 1.0, "pod": 0, "engine": 0, "armor": 0, "dest": ""}
 
 
-func flight_time_s() -> float:
+## Trip length for drone `d` (or a fresh, unmodded drone if omitted), before
+## the destination's own multiplier.
+func flight_time_s(d: Dictionary = {}) -> float:
 	var t := GameData.DRONE_FLIGHT_S
 	if research_done.has("short_hops"):
 		t *= GameData.SHORT_HOP_FLIGHT_MULT
 	if research_done.has("ion_engines"):
 		t *= GameData.ION_ENGINE_FLIGHT_MULT
+	if not d.is_empty():
+		t *= 1.0 - GameData.ENGINE_TIME_PER_LEVEL * int(d.engine)
+		t *= 1.0 + GameData.WEAR_TIME_PENALTY * (1.0 - float(d.cond))
 	return t
 
 
-func cargo_capacity() -> float:
+func cargo_capacity(d: Dictionary = {}) -> float:
 	var c := GameData.BASE_CARGO_UNITS + GameData.CARGO_UNITS_PER_LEVEL * (cargo_level - 1)
 	if research_done.has("short_hops"):
 		c *= GameData.SHORT_HOP_CARGO_MULT
+	if not d.is_empty():
+		c *= 1.0 + GameData.POD_CARGO_PER_LEVEL * int(d.pod)
+		c *= 1.0 - GameData.WEAR_CARGO_PENALTY * (1.0 - float(d.cond))
 	return c
+
+
+## Trip time of drone i on its current job.
+func trip_time_s(i: int) -> float:
+	var d: Dictionary = drones[i]
+	var t := flight_time_s(d)
+	var parts: PackedStringArray = String(d.job).split(":")
+	if parts[0] == "gather" and GameData.DESTINATIONS.has(parts[1]):
+		t *= float(GameData.DESTINATIONS[parts[1]].time)
+	return t
+
+
+# --- Destinations -----------------------------------------------------------
+func is_destination_open(dest: String) -> bool:
+	var req: String = GameData.DESTINATIONS[dest].research
+	return req == "" or research_done.has(req)
+
+
+func is_ore_open(ore: String) -> bool:
+	return is_destination_open(GameData.ORE_HOME[ore])
+
+
+## What a gather trip to `dest` brings home with drone d: ore -> qty.
+func plan_gather_load(dest: String, d: Dictionary = {}) -> Dictionary:
+	var info: Dictionary = GameData.DESTINATIONS[dest]
+	var cap := cargo_capacity(d) * float(info.yield)
+	var total_w := 0.0
+	for ore in info.ores:
+		if is_ore_open(ore) or info.ores.size() == 1:
+			total_w += float(info.ores[ore])
+	var load := {}
+	for ore in info.ores:
+		if not (is_ore_open(ore) or info.ores.size() == 1):
+			continue
+		var n := floori(cap * float(info.ores[ore]) / total_w / GameData.ITEMS[ore].size + 1e-6)
+		if n > 0:
+			load[ore] = n
+	return load
+
+
+## Condition lost by drone d on one trip of `job`.
+func trip_wear(d: Dictionary, job: String) -> float:
+	var parts := job.split(":")
+	var w := GameData.SELL_WEAR
+	if parts[0] == "gather" and GameData.DESTINATIONS.has(parts[1]):
+		w = float(GameData.DESTINATIONS[parts[1]].wear)
+	return w * maxf(0.0, 1.0 - GameData.ARMOR_WEAR_PER_LEVEL * int(d.armor))
+
+
+# --- Repairs ------------------------------------------------------------------
+## {bolt} needed to fully repair drone i.
+func repair_cost(i: int) -> Dictionary:
+	var missing := (1.0 - float(drones[i].cond)) * 100.0
+	if missing < 0.5:
+		return {}
+	return {"bolt": ceili(missing * GameData.REPAIR_BOLTS_PER_PCT - 1e-6)}
+
+
+## Repairs drone i as far as stock allows. Returns percentage points fixed.
+func repair_drone(i: int) -> float:
+	var fixed := _repair(drones[i], 1.0)
+	if fixed > 0.0:
+		save_game()
+		state_changed.emit()
+	return fixed
+
+
+## Works while out too: the patch-up counts from the drone's next trip.
+func _repair(d: Dictionary, upto: float) -> float:
+	var missing := (upto - float(d.cond)) * 100.0
+	if missing < 0.5:
+		return 0.0
+	var pct := minf(missing, inv("bolt") / GameData.REPAIR_BOLTS_PER_PCT)
+	pct = floorf(pct)
+	if pct < 1.0:
+		return 0.0
+	_add("bolt", -ceili(pct * GameData.REPAIR_BOLTS_PER_PCT - 1e-6))
+	d.cond = minf(1.0, float(d.cond) + pct / 100.0)
+	return pct
+
+
+# --- Per-drone upgrades -----------------------------------------------------
+func is_mod_open(mod: String) -> bool:
+	var req: String = GameData.DRONE_MODS[mod].research
+	return req == "" or research_done.has(req)
+
+
+## Cost of drone i's next level of `mod`: {"credits": n, "items": {...}}, or {} at max.
+func mod_cost(i: int, mod: String) -> Dictionary:
+	var m: Dictionary = GameData.DRONE_MODS[mod]
+	var lvl: int = int(drones[i][mod])
+	if lvl >= int(m.max):
+		return {}
+	var items := {}
+	for item in m.items:
+		items[item] = int(m.items[item]) * (lvl + 1)
+	return {"credits": floori(float(m.credits) * pow(float(m.growth), lvl) + 1e-6), "items": items}
+
+
+func can_buy_mod(i: int, mod: String) -> bool:
+	var c := mod_cost(i, mod)
+	if c.is_empty() or not is_mod_open(mod) or credits < c.credits:
+		return false
+	for item in c.items:
+		if inv(item) < c.items[item]:
+			return false
+	return true
+
+
+func buy_mod(i: int, mod: String) -> bool:
+	if not can_buy_mod(i, mod):
+		return false
+	var c := mod_cost(i, mod)
+	credits -= c.credits
+	for item in c.items:
+		_add(item, -c.items[item])
+	drones[i][mod] = int(drones[i][mod]) + 1
+	save_game()
+	state_changed.emit()
+	return true
 
 
 func cargo_upgrade_cost() -> int:
@@ -336,10 +467,9 @@ func upgrade_cargo() -> bool:
 ## Every job a drone can be given right now, in cycle order.
 func available_jobs() -> Array[String]:
 	var jobs: Array[String] = []
-	for ore in GameData.GATHER_JOBS:
-		var req: String = GameData.GATHER_JOBS[ore]
-		if req == "" or research_done.has(req):
-			jobs.append("gather:" + ore)
+	for dest in GameData.DESTINATIONS:
+		if is_destination_open(dest):
+			jobs.append("gather:" + dest)
 	jobs.append("sell:mix")
 	for c in contracts:
 		jobs.append("deliver:" + String(c.id))
@@ -353,7 +483,7 @@ func available_jobs() -> Array[String]:
 func job_label(job: String) -> String:
 	var parts := job.split(":")
 	if parts[0] == "gather":
-		return "MINE " + String(GameData.ITEMS[parts[1]].short).to_upper()
+		return String(GameData.DESTINATIONS[parts[1]].short) if GameData.DESTINATIONS.has(parts[1]) else "MINE ?"
 	if parts[0] == "deliver":
 		var c := get_contract(parts[1])
 		return "DELIVER\n" + (String(c.label) if not c.is_empty() else "(CLOSED)")
@@ -419,8 +549,8 @@ func is_drone_back(i: int) -> bool:
 
 
 ## What a sell job would load right now (item -> qty), respecting cargo space.
-func plan_sell_load(job: String) -> Dictionary:
-	var cap := cargo_capacity()
+func plan_sell_load(job: String, d: Dictionary = {}) -> Dictionary:
+	var cap := cargo_capacity(d)
 	var load := {}
 	var what := job.split(":")[1]
 	var candidates: Array = []
@@ -467,19 +597,21 @@ func _launch(d: Dictionary, at: float) -> bool:
 	var parts: PackedStringArray = d.job.split(":")
 	var load := {}
 	if parts[0] == "gather":
-		var ore := parts[1]
-		var req: String = GameData.GATHER_JOBS.get(ore, "x")
-		if req != "" and not research_done.has(req):
+		if not GameData.DESTINATIONS.has(parts[1]) or not is_destination_open(parts[1]):
 			return false
-		load[ore] = floori(cargo_capacity() / GameData.ITEMS[ore].size)
+		if research_done.has("maintenance") and _drone_auto(d) and float(d.cond) < 0.75:
+			_repair(d, 1.0)
+		load = plan_gather_load(parts[1], d)
 	elif parts[0] == "deliver":
-		load = plan_deliver_load(parts[1])
+		load = plan_deliver_load(parts[1], d)
 		if load.is_empty():
 			return false
 		for item in load:
 			_add(item, -load[item])
 	else:
-		load = plan_sell_load(d.job)
+		if research_done.has("maintenance") and _drone_auto(d) and float(d.cond) < 0.75:
+			_repair(d, 1.0)
+		load = plan_sell_load(d.job, d)
 		if load.is_empty():
 			return false
 		for item in load:
@@ -488,7 +620,8 @@ func _launch(d: Dictionary, at: float) -> bool:
 	d.active = true
 	d.returned = false
 	d.start = at
-	d.duration = flight_time_s()
+	d.dest = parts[1] if parts[0] == "gather" else ""
+	d.duration = flight_time_s(d) * (float(GameData.DESTINATIONS[parts[1]].time) if parts[0] == "gather" else 1.0)
 	return true
 
 
@@ -508,10 +641,15 @@ func _unload(d: Dictionary, index: int) -> Dictionary:
 		for item in d.load:
 			_add(item, d.load[item])
 		result = {"gathered": d.load.duplicate()}
+		var dest: String = String(d.job).split(":")[1]
+		if GameData.DESTINATIONS.has(dest):
+			var found := _roll_find(float(GameData.DESTINATIONS[dest].find))
+			if found != "":
+				result["trophy"] = found
 	elif String(d.job).begins_with("deliver"):
 		result = _deliver(String(d.job).split(":")[1], d.load)
 		if get_contract(String(d.job).split(":")[1]).is_empty():
-			d.job = "gather:iron_ore"   # contract closed: don't keep a dead job
+			d.job = "gather:near_belt"   # contract closed: don't keep a dead job
 	else:
 		var earned := 0.0
 		for item in d.load:
@@ -521,6 +659,7 @@ func _unload(d: Dictionary, index: int) -> Dictionary:
 		stats_credits_earned += earned
 		result = {"sold": d.load.duplicate(), "credits": earned}
 	stats_trips += 1
+	d.cond = maxf(0.0, float(d.cond) - trip_wear(d, d.job))
 	if index == GameData.DUCK_DRONE_INDEX and not has_duck:
 		has_duck = true
 		result["duck"] = true
@@ -529,6 +668,19 @@ func _unload(d: Dictionary, index: int) -> Dictionary:
 	d.active = false
 	d.returned = false
 	return result
+
+
+## One roll for a rare find. Returns the collectable id, or "".
+func _roll_find(chance: float) -> String:
+	if randf() >= chance:
+		return ""
+	var left: Array = GameData.COLLECTABLES.keys().filter(func(k): return not trophies.has(k))
+	if left.is_empty():
+		return ""
+	var id: String = left[randi() % left.size()]
+	trophies[id] = true
+	trophy_found.emit(id)
+	return id
 
 
 # --- Buying drones ---------------------------------------------------------
@@ -608,11 +760,11 @@ func contract_remaining(c: Dictionary) -> Dictionary:
 	return rem
 
 
-func plan_deliver_load(cid: String) -> Dictionary:
+func plan_deliver_load(cid: String, d: Dictionary = {}) -> Dictionary:
 	var c := get_contract(cid)
 	if c.is_empty():
 		return {}
-	var cap := cargo_capacity()
+	var cap := cargo_capacity(d)
 	var load := {}
 	var rem := contract_remaining(c)
 	for item in rem:
@@ -666,10 +818,8 @@ func _complete_contract(c: Dictionary) -> void:
 
 ## Hand a contract to the first docked drone and launch it. Returns the drone or -1.
 func send_drone_to_contract(cid: String) -> int:
-	if plan_deliver_load(cid).is_empty():
-		return -1
 	for i in drones.size():
-		if not drones[i].active:
+		if not drones[i].active and not plan_deliver_load(cid, drones[i]).is_empty():
 			var old: String = drones[i].job
 			drones[i].job = "deliver:" + cid
 			if launch_drone(i):
@@ -844,7 +994,7 @@ func research_remaining_s() -> float:
 func _snapshot() -> Dictionary:
 	return {"credits": credits, "made": stats_made.duplicate(), "trips": stats_trips,
 		"research": research_done.size(), "returned": _docked_returned(), "duck": has_duck,
-		"orders": stats_orders_done, "machines": machines.keys()}
+		"orders": stats_orders_done, "machines": machines.keys(), "trophies": trophies.keys()}
 
 
 func _docked_returned() -> int:
@@ -871,6 +1021,7 @@ func _build_report(before: Dictionary, elapsed: float) -> Dictionary:
 		"duck": has_duck and not before.duck,
 		"orders": stats_orders_done - before.orders,
 		"new_machines": machines.keys().filter(func(m): return not before.machines.has(m)),
+		"trophies": trophies.keys().filter(func(t): return not before.trophies.has(t)),
 	}
 
 
@@ -896,7 +1047,7 @@ func save_game() -> void:
 		"has_duck": has_duck, "machines": machines, "contracts": contracts,
 		"story_done": story_done, "next_contract_id": next_contract_id,
 		"next_order_at": next_order_at, "stats_orders_done": stats_orders_done,
-		"stats_smokes": stats_smokes,
+		"stats_smokes": stats_smokes, "trophies": trophies,
 	}
 	var f := FileAccess.open(SAVE_TMP_PATH, FileAccess.WRITE)
 	if f == null:
@@ -933,6 +1084,7 @@ func load_game() -> void:
 			if raw.has(k):
 				nd[k] = raw[k]
 		nd.load = _int_dict(nd.load)
+		nd.job = _migrate_job(String(nd.job))
 		drones.append(nd)
 	if drones.is_empty():
 		drones.append(_new_drone())
@@ -957,6 +1109,7 @@ func load_game() -> void:
 	next_order_at = float(d.get("next_order_at", 0.0))
 	stats_orders_done = int(d.get("stats_orders_done", 0))
 	stats_smokes = int(d.get("stats_smokes", 0))
+	trophies = d.get("trophies", {})
 	contracts = []
 	for c in d.get("contracts", []):
 		c.needs = _int_dict(c.needs)
@@ -993,7 +1146,16 @@ func _new_game() -> void:
 	next_order_at = 0.0
 	stats_orders_done = 0
 	stats_smokes = 0
+	trophies = {}
 	_last_sim_unix = _now()
+
+
+## Build 3 saves named ores ("gather:iron_ore"); now jobs name destinations.
+static func _migrate_job(job: String) -> String:
+	var parts := job.split(":")
+	if parts.size() == 2 and parts[0] == "gather" and GameData.ORE_HOME.has(parts[1]):
+		return "gather:" + String(GameData.ORE_HOME[parts[1]])
+	return job
 
 
 func reset_save() -> void:
